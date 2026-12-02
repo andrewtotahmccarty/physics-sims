@@ -388,9 +388,25 @@ if (typeof document !== "undefined") {
     }
     if (s !== "magnet") {
       const px = X(Number($("px").value) / 100), py = Y(Number($("py").value) / 100);
+      /* Probe marker: a diamond with a center dot, so it does not look like a + or - charge. The field is a
+         property of the point, not of any charge placed there (user, 2026-12-02). An arrow shows the field's
+         direction at the probe (fixed length; the size is in the readouts). */
+      const ef = fieldAt(s, q(), Number($("px").value) / 100, Number($("py").value) / 100), em = Math.hypot(ef[0], ef[1]);
+      if (em > 1e-9) {
+        const ux = ef[0] / em, uy = -ef[1] / em, a0 = 10, a1 = 38, h = 8;
+        const tx = px + a1 * ux, ty = py + a1 * uy;
+        ctx.strokeStyle = "#1f2328"; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.moveTo(px + a0 * ux, py + a0 * uy); ctx.lineTo(tx - h * 0.8 * ux, ty - h * 0.8 * uy); ctx.stroke();
+        const an = Math.atan2(uy, ux);
+        ctx.fillStyle = "#1f2328"; ctx.beginPath(); ctx.moveTo(tx, ty);
+        ctx.lineTo(tx - h * Math.cos(an - 0.45), ty - h * Math.sin(an - 0.45));
+        ctx.lineTo(tx - h * Math.cos(an + 0.45), ty - h * Math.sin(an + 0.45)); ctx.closePath(); ctx.fill();
+      }
       ctx.fillStyle = "#fff"; ctx.strokeStyle = "#1f2328"; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(px, py, 7, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(px - 4, py); ctx.lineTo(px + 4, py); ctx.moveTo(px, py - 4); ctx.lineTo(px, py + 4); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, py - 8); ctx.lineTo(px + 8, py); ctx.lineTo(px, py + 8); ctx.lineTo(px - 8, py); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#1f2328"; ctx.beginPath(); ctx.arc(px, py, 2, 0, 2 * Math.PI); ctx.fill();
+      ctx.font = "bold 12px system-ui"; ctx.fillText("probe", px + 10, py - 10);
     }
     scaleBar();
     readouts();
