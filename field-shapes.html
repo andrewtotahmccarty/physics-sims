@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Field Shapes and Surfaces</title>
+<style>
+  :root { --ink:#1f2328; --muted:#57606a; --line:#d0d7de; --panel:#f6f8fa; --accent:#0b5cad; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: #fff; line-height: 1.5; }
+  header, main { max-width: 980px; margin: 0 auto; padding: 0 16px; }
+  h1 { font-size: 1.5rem; margin: 16px 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 12px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; }
+  @media (max-width: 760px) { .layout { grid-template-columns: 1fr; } }
+  .stage { border: 1px solid var(--line); border-radius: 8px; padding: 8px; align-self: start; }
+  canvas { width: 100%; height: auto; display: block; touch-action: none; }
+  .panel { border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: var(--panel); }
+  .panel h2 { font-size: 1rem; margin: 12px 0 8px; }
+  .panel h2:first-child { margin-top: 0; }
+  .row { margin-bottom: 10px; }
+  .row label { display: block; font-weight: 600; font-size: 0.95rem; }
+  .row .val { font-weight: 400; color: var(--muted); }
+  input[type=range] { width: 100%; }
+  select { font: inherit; width: 100%; padding: 4px; }
+  .checks label { display: block; font-weight: 400; }
+  .readouts table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+  .readouts th { text-align: left; font-weight: 600; padding: 2px 4px 2px 0; vertical-align: top; }
+  .readouts td { text-align: right; padding: 2px 0; font-variant-numeric: tabular-nums; }
+  .note { color: var(--muted); font-size: 0.9rem; margin-top: 8px; }
+  .hidden { display: none; }
+  footer { max-width: 980px; margin: 16px auto; padding: 0 16px; color: var(--muted); font-size: 0.85rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Field Shapes and Surfaces</h1>
+  <p class="sub">Choose a source, then place a closed outline and a probe. Drag them in the view or use the sliders.</p>
+</header>
+<main>
+  <div class="layout">
+    <div class="stage">
+      <canvas id="view" width="640" height="440" role="img" aria-label="Field view with a closed outline and a probe"></canvas>
+      <p class="note" id="viewNote"></p>
+    </div>
+    <div class="panel">
+      <h2>Source</h2>
+      <div class="row">
+        <label for="source">What makes the field</label>
+        <select id="source">
+          <option value="point">Point charge</option>
+          <option value="line">Long line of charge (seen end-on)</option>
+          <option value="plane">Large plane of charge (seen edge-on)</option>
+          <option value="dipole">Two opposite charges</option>
+          <option value="short">Short line of charge (seen from the side)</option>
+          <option value="magnet">Bar magnet (Extension)</option>
+          <option value="arrange">Arrange charges (Lab 4)</option>
+        </select>
+      </div>
+      <div class="row hidden" id="arrRows">
+        <label for="preset">Arrangement</label>
+        <select id="preset">
+          <option value="three">Three charges</option>
+          <option value="ab">Charges A and B</option>
+          <option value="pair">Two equal charges</option>
+          <option value="square">Four equal charges in a square</option>
+          <option value="ring">Eight equal charges in a ring</option>
+          <option value="row">A row of equal charges</option>
+        </select>
+        <div id="nRow" class="hidden" style="margin-top:8px">
+          <label for="n">Number of charges in the row <span class="val" id="nVal"></span></label>
+          <input type="range" id="n" min="1" max="41" step="2" value="5">
+        </div>
+        <div id="onBoxes" class="checks" style="margin-top:8px"></div>
+      </div>
+      <div class="row" id="chargeRow">
+        <label for="q">Charge <span class="val" id="qVal"></span></label>
+        <input type="range" id="q" min="-3" max="3" step="1" value="1">
+      </div>
+      <div class="checks row">
+        <label><input type="checkbox" id="showGrid"> Grid (1 cm squares, labels every 5 cm)</label>
+        <label><input type="checkbox" id="showLines" checked> Field lines</label>
+        <label><input type="checkbox" id="showArrows"> Field arrows</label>
+        <label><input type="checkbox" id="showCross"> Show crossings (circle = out, X = in)</label>
+      </div>
+
+      <h2>Closed outline</h2>
+      <div class="row">
+        <label for="shape">Shape</label>
+        <select id="shape">
+          <option value="circle">Circle</option>
+          <option value="rect">Rectangle</option>
+          <option value="none">None</option>
+        </select>
+      </div>
+      <div class="row" data-shape="circle">
+        <label for="R">Radius <span class="val" id="RVal"></span></label>
+        <input type="range" id="R" min="1" max="16" step="0.5" value="6">
+      </div>
+      <div class="row" data-shape="rect">
+        <label for="W">Width <span class="val" id="WVal"></span></label>
+        <input type="range" id="W" min="2" max="40" step="1" value="10">
+      </div>
+      <div class="row" data-shape="rect">
+        <label for="H">Height <span class="val" id="HVal"></span></label>
+        <input type="range" id="H" min="2" max="30" step="1" value="10">
+      </div>
+      <div class="row" data-shape="circle rect">
+        <label for="cx">Outline center, left to right <span class="val" id="cxVal"></span></label>
+        <input type="range" id="cx" min="-20" max="20" step="0.5" value="0">
+        <label for="cy">Outline center, down to up <span class="val" id="cyVal"></span></label>
+        <input type="range" id="cy" min="-14" max="14" step="0.5" value="0">
+      </div>
+
+      <h2 id="probeHead">Probe</h2>
+      <div class="row" id="probeRows">
+        <label for="px">Probe, left to right <span class="val" id="pxVal"></span></label>
+        <input type="range" id="px" min="-24" max="24" step="0.5" value="10">
+        <label for="py">Probe, down to up <span class="val" id="pyVal"></span></label>
+        <input type="range" id="py" min="-16" max="16" step="0.5" value="0">
+      </div>
+
+      <div class="readouts" aria-live="polite"><table id="readouts"></table></div>
+      <p class="note" id="sourceNote"></p>
+    </div>
+  </div>
+</main>
+<footer>Phys 4B simulation. The view is a slice through the middle of a three-dimensional field. 1 nC = 1 × 10⁻⁹ C.</footer>
+
+<script>
+"use strict";
+const EPS0 = 8.85e-12, K = 1 / (4 * Math.PI * EPS0), NANO = 1e-9;
+const VIEW = { x0: -0.25, x1: 0.25, y0: -0.171875, y1: 0.171875 };
+const LINES_PER_NC = 8;
+const DIP_SEP = 0.04, SHORT_HALF = 0.04, SHORT_PIECES = 80;
+const MAG = { half: 0.06, thick: 0.015, pole: 0.05 };
+
+/* Arranged point charges for Lab 4: {x, y, q (nC), on, name}. */
+let ARR = [];
+function presetCharges(preset, n) {
+  const list = [];
+  if (preset === "three") list.push({ x: -0.04, y: 0, q: 2, name: "1" }, { x: 0.06, y: -0.05, q: -3, name: "2" }, { x: 0, y: 0.08, q: 1, name: "3" });
+  else if (preset === "ab") list.push({ x: 0, y: 0, q: 2, name: "A" }, { x: 0.06, y: 0, q: -1, name: "B" });
+  else if (preset === "pair") list.push({ x: -0.03, y: 0, q: 1, name: "1" }, { x: 0.03, y: 0, q: 1, name: "2" });
+  else if (preset === "square") [[-1, 1], [1, 1], [1, -1], [-1, -1]].forEach(([a, b], i) => list.push({ x: 0.04 * a, y: 0.04 * b, q: 1, name: String(i + 1) }));
+  else if (preset === "ring") for (let i = 0; i < 8; i++) list.push({ x: 0.06 * Math.cos(i * Math.PI / 4), y: 0.06 * Math.sin(i * Math.PI / 4), q: 1, name: String(i + 1) });
+  else if (preset === "row") for (let i = 0; i < n; i++) list.push({ x: (i - (n - 1) / 2) * 0.02, y: 0, q: 0.2, name: "" });
+  list.forEach((c) => { c.on = true; });
+  return list;
+}
+function setArrangement(list) { ARR = list; }
+
+/* Electric field (N/C) at (x, y) in the slice z = 0. q in nC (or nC/m, nC/m²). */
+function fieldAt(src, q, x, y) {
+  if (src === "arrange") { let ex = 0, ey = 0; for (const c of ARR) if (c.on) { const e = pointE(c.q * NANO, c.x, c.y, x, y); ex += e[0]; ey += e[1]; } return [ex, ey]; }
+  const Q = q * NANO;
+  if (src === "point") return pointE(Q, 0, 0, x, y);
+  if (src === "line") { const r2 = x * x + y * y; if (r2 < 1e-12) return [0, 0]; const f = Q / (2 * Math.PI * EPS0 * r2); return [f * x, f * y]; }
+  if (src === "plane") { const E = Q / (2 * EPS0); return [0, y > 0 ? E : y < 0 ? -E : 0]; }
+  if (src === "dipole") { const a = pointE(Q, DIP_SEP / 2, 0, x, y), b = pointE(-Q, -DIP_SEP / 2, 0, x, y); return [a[0] + b[0], a[1] + b[1]]; }
+  if (src === "short") {
+    let ex = 0, ey = 0; const dq = Q / SHORT_PIECES;
+    for (let i = 0; i < SHORT_PIECES; i++) { const sx = -SHORT_HALF + (i + 0.5) * 2 * SHORT_HALF / SHORT_PIECES; const e = pointE(dq, sx, 0, x, y); ex += e[0]; ey += e[1]; }
+    return [ex, ey];
+  }
+  if (src === "magnet") {   /* pole sheets on the two end faces; outside the magnet this has the shape of B */
+    let ex = 0, ey = 0;
+    for (let i = 0; i < 9; i++) { const sy = -MAG.thick + (i + 0.5) * 2 * MAG.thick / 9; const a = pointE(1, MAG.half, sy, x, y), b = pointE(-1, -MAG.half, sy, x, y); ex += a[0] + b[0]; ey += a[1] + b[1]; }
+    return [ex, ey];
+  }
+  return [0, 0];
+}
+function pointE(Q, sx, sy, x, y) {
+  const dx = x - sx, dy = y - sy, r2 = dx * dx + dy * dy;
+  if (r2 < 1e-12) return [0, 0];
+  const f = K * Q / (r2 * Math.sqrt(r2));
+  return [f * dx, f * dy];
+}
+
+/* Field lines as polylines oriented along the field (E or B). */
+function traceFrom(src, q, x, y, sign, stopFn) {
+  const pts = [[x, y]];
+  for (let i = 0; i < 8000; i++) {
+    const ds = 0.0015 * Math.max(1, Math.hypot(x, y) / 0.03);   /* longer steps far away, so lines can loop back */
+    let e = fieldAt(src, q, x, y), m = Math.hypot(e[0], e[1]);
+    if (m === 0) break;
+    const hx = x + sign * ds / 2 * e[0] / m, hy = y + sign * ds / 2 * e[1] / m;   /* midpoint step */
+    e = fieldAt(src, q, hx, hy); m = Math.hypot(e[0], e[1]);
+    if (m === 0) break;
+    x += sign * ds * e[0] / m; y += sign * ds * e[1] / m;
+    pts.push([x, y]);
+    if (Math.hypot(x, y) > 30) break;
+    if (stopFn && stopFn(x, y)) break;
+  }
+  return sign > 0 ? pts : pts.reverse();
+}
+function fieldLines(src, q) {
+  const lines = [], far = 0.6;
+  const n = Math.abs(q) * LINES_PER_NC, sgn = Math.sign(q);
+  if (src === "arrange") {
+    const on = ARR.filter((c) => c.on), pos = on.filter((c) => c.q > 0), negs = on.filter((c) => c.q < 0);
+    const starts = pos.length ? pos : negs, dir = pos.length ? 1 : -1, ends = pos.length ? negs : pos;
+    for (const c of starts) {
+      const k = Math.max(1, Math.round(Math.abs(c.q) * LINES_PER_NC));
+      for (let i = 0; i < k; i++) {
+        const a = 2 * Math.PI * (i + 0.5) / k;
+        lines.push(traceFrom(src, 0, c.x + 0.003 * Math.cos(a), c.y + 0.003 * Math.sin(a), dir, (x, y) => ends.some((d) => Math.hypot(x - d.x, y - d.y) < 0.003)));
+      }
+    }
+    return lines;
+  }
+  if (src === "point" || src === "line") {
+    for (let i = 0; i < n; i++) {
+      const a = 2 * Math.PI * (i + 0.5) / n, c = Math.cos(a), s = Math.sin(a);
+      const out = [[0.004 * c, 0.004 * s], [far * c, far * s]];
+      lines.push(sgn > 0 ? out : out.reverse());
+    }
+  } else if (src === "plane") {
+    const dx = (VIEW.x1 - VIEW.x0) / n;
+    for (let i = 0; i < n; i++) {
+      const x = VIEW.x0 + (i + 0.5) * dx;
+      const up = [[x, 0], [x, far]], dn = [[x, 0], [x, -far]];
+      lines.push(sgn > 0 ? up : up.reverse(), sgn > 0 ? dn : dn.reverse());
+    }
+  } else if (src === "dipole") {
+    const plus = sgn > 0 ? DIP_SEP / 2 : -DIP_SEP / 2, minus = -plus;
+    for (let i = 0; i < n; i++) {
+      const a = 2 * Math.PI * (i + 0.5) / n;
+      lines.push(traceFrom(src, q, plus + 0.003 * Math.cos(a), 0.003 * Math.sin(a), 1, (x, y) => Math.hypot(x - minus, y) < 0.003));
+    }
+  } else if (src === "short") {
+    const per = 2 * (2 * SHORT_HALF) + 2 * Math.PI * 0.003;
+    for (let i = 0; i < n; i++) {
+      let d = per * (i + 0.5) / n, x, y;
+      const L = 2 * SHORT_HALF, arc = Math.PI * 0.003;
+      if (d < L) { x = -SHORT_HALF + d; y = 0.003; }
+      else if ((d -= L) < arc) { const a = Math.PI / 2 - d / 0.003; x = SHORT_HALF + 0.003 * Math.cos(a); y = 0.003 * Math.sin(a); }
+      else if ((d -= arc) < L) { x = SHORT_HALF - d; y = -0.003; }
+      else { d -= L; const a = -Math.PI / 2 - d / 0.003; x = -SHORT_HALF + 0.003 * Math.cos(a); y = 0.003 * Math.sin(a); }
+      lines.push(traceFrom(src, q, x, y, sgn, null));
+    }
+  } else if (src === "magnet") {
+    /* Lines leave the north face, loop around outside to the south face, then close inside the magnet. */
+    const m = 10, inS = (x, y) => x < -MAG.half + 0.002 && x > -MAG.half - 0.004 && Math.abs(y) < MAG.thick + 0.002;
+    for (let i = 0; i < m; i++) {
+      const ys = -MAG.thick + (i + 0.5) * 2 * MAG.thick / m;
+      const outside = traceFrom(src, 1, MAG.half + 0.002, ys, 1, inS);
+      const [ex, ey] = outside[outside.length - 1];
+      if (inS(ex, ey)) outside.push([-MAG.half, ey], [MAG.half, ys], [MAG.half + 0.002, ys]);
+      lines.push(outside);
+    }
+  }
+  return lines;
+}
+
+/* Crossings of oriented polylines with a closed outline. Returns marks with out = true or false. */
+function crossings(lines, ol) {
+  const marks = [];
+  for (const pts of lines) for (let i = 0; i + 1 < pts.length; i++) {
+    const [x1, y1] = pts[i], [x2, y2] = pts[i + 1], dx = x2 - x1, dy = y2 - y1;
+    if (ol.shape === "circle") {
+      const fx = x1 - ol.cx, fy = y1 - ol.cy, a = dx * dx + dy * dy, b = 2 * (fx * dx + fy * dy), c = fx * fx + fy * fy - ol.R * ol.R;
+      const disc = b * b - 4 * a * c; if (disc < 0 || a === 0) continue;
+      for (const t of [(-b - Math.sqrt(disc)) / (2 * a), (-b + Math.sqrt(disc)) / (2 * a)]) {
+        if (t < 0 || t >= 1) continue;
+        const X = x1 + t * dx, Y = y1 + t * dy;
+        marks.push({ x: X, y: Y, out: (X - ol.cx) * dx + (Y - ol.cy) * dy > 0 });
+      }
+    } else if (ol.shape === "rect") {
+      const L = ol.cx - ol.W / 2, Rr = ol.cx + ol.W / 2, B = ol.cy - ol.H / 2, T = ol.cy + ol.H / 2;
+      const edges = [[L, B, Rr, B, 0, -1], [Rr, B, Rr, T, 1, 0], [Rr, T, L, T, 0, 1], [L, T, L, B, -1, 0]];
+      for (const [ax, ay, bx, by, nx, ny] of edges) {
+        const ex = bx - ax, ey = by - ay, den = dx * ey - dy * ex; if (Math.abs(den) < 1e-15) continue;
+        const t = ((ax - x1) * ey - (ay - y1) * ex) / den, u = ((ax - x1) * dy - (ay - y1) * dx) / den;
+        if (t < 0 || t >= 1 || u < 0 || u >= 1) continue;
+        marks.push({ x: x1 + t * dx, y: y1 + t * dy, out: dx * nx + dy * ny > 0 });
+      }
+    }
+  }
+  return marks;
+}
+
+function sci(x, unit) {
+  if (!isFinite(x)) return "none";
+  if (x === 0) return "0 " + unit;
+  const s = x < 0 ? "−" : "", a = Math.abs(x);
+  let n = Math.floor(Math.log10(a)), m = a / Math.pow(10, n);
+  if (Number(m.toFixed(2)) >= 10) { m /= 10; n += 1; }
+  if (n >= 0 && n <= 4) return s + a.toFixed(2) + " " + unit;   /* up to 99999.99 as a plain number, so sums can be checked */
+  const sup = String(n).replace(/-/g, "⁻").replace(/[0-9]/g, (c) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[c]);
+  return s + m.toFixed(2) + " × 10" + sup + " " + unit;
+}
+
+if (typeof module !== "undefined") { module.exports = { fieldAt, fieldLines, crossings, sci, LINES_PER_NC, presetCharges, setArrangement }; }
+
+if (typeof document !== "undefined") {
+  const $ = (id) => document.getElementById(id);
+  const cv = $("view"), ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
+  const S = W / (VIEW.x1 - VIEW.x0);
+  const X = (x) => (x - VIEW.x0) * S, Y = (y) => H - (y - VIEW.y0) * S;
+  const toWorld = (px, py) => [VIEW.x0 + px / S, VIEW.y0 + (H - py) / S];
+  let cache = { key: "", lines: [] };
+
+  const src = () => $("source").value, q = () => Number($("q").value) || 1;
+  function outline() {
+    const sh = $("shape").value;
+    return { shape: sh, cx: Number($("cx").value) / 100, cy: Number($("cy").value) / 100, R: Number($("R").value) / 100, W: Number($("W").value) / 100, H: Number($("H").value) / 100 };
+  }
+  function lines() {
+    const key = src() + "|" + (src() === "magnet" ? 1 : q()) + (src() === "arrange" ? JSON.stringify(ARR) : "");
+    if (cache.key !== key) cache = { key, lines: fieldLines(src(), src() === "magnet" ? 1 : q()) };
+    return cache.lines;
+  }
+  function unitWord() { return { point: "nC", line: "nC per meter", plane: "nC per square meter", dipole: "nC on each", short: "nC in total" }[src()] || ""; }
+
+  function labels() {
+    const qq = q(); $("qVal").textContent = (qq > 0 ? "+" : "−") + Math.abs(qq) + " " + unitWord();
+    $("RVal").textContent = Number($("R").value).toFixed(1) + " cm";
+    $("WVal").textContent = $("W").value + " cm"; $("HVal").textContent = $("H").value + " cm";
+    $("cxVal").textContent = Number($("cx").value).toFixed(1) + " cm"; $("cyVal").textContent = Number($("cy").value).toFixed(1) + " cm";
+    $("pxVal").textContent = Number($("px").value).toFixed(1) + " cm"; $("pyVal").textContent = Number($("py").value).toFixed(1) + " cm";
+    const sh = $("shape").value;
+    document.querySelectorAll("[data-shape]").forEach((el) => el.classList.toggle("hidden", !el.dataset.shape.split(" ").includes(sh)));
+    const mag = src() === "magnet";
+    const arr = src() === "arrange";
+    $("chargeRow").classList.toggle("hidden", mag || arr);
+    $("arrRows").classList.toggle("hidden", !arr);
+    $("nRow").classList.toggle("hidden", $("preset").value !== "row");
+    $("nVal").textContent = $("n").value + " (row " + (Number($("n").value) * 2) + " cm long)";
+    $("probeRows").classList.toggle("hidden", mag); $("probeHead").classList.toggle("hidden", mag);
+    $("sourceNote").textContent = {
+      point: "A circle outline stands for a sphere centered where you place it.",
+      line: "The line runs straight into and out of the screen. A circle outline stands for a cylinder 1.0 m long around the line; a rectangle stands for a box 1.0 m deep.",
+      plane: "The plane runs left to right and into the screen. A rectangle outline stands for a box whose ends are squares, as wide as the rectangle.",
+      dipole: "Equal and opposite charges 4.0 cm apart. Outlines stand for spheres or boxes.",
+      short: "A line of charge 8.0 cm long, seen from the side. Outlines stand for spheres or boxes.",
+      magnet: "Magnetic field lines of a bar magnet (north end on the right). Inside the magnet the lines run from south to north.",
+      arrange: { three: "Charge 1 is +2.0 nC at (−4.0, 0) cm, charge 2 is −3.0 nC at (6.0, −5.0) cm, and charge 3 is +1.0 nC at (0, 8.0) cm.", ab: "A is +2.0 nC; B is −1.0 nC, 6.0 cm to the right of A.", pair: "Two +1.0 nC charges 6.0 cm apart.", square: "Four +1.0 nC charges at the corners of an 8.0 cm square.", ring: "Eight +1.0 nC charges in a ring of radius 6.0 cm.", row: "Charges of +0.20 nC every 2.0 cm. Charges past the edge of the view still count." }[$("preset").value]
+    }[src()];
+  }
+
+  function arrow(x1, y1, x2, y2, col, w) {
+    const a = Math.atan2(y2 - y1, x2 - x1), h = 7;
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = w;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(x2 - h * Math.cos(a - 0.45), y2 - h * Math.sin(a - 0.45)); ctx.lineTo(x2 - h * Math.cos(a + 0.45), y2 - h * Math.sin(a + 0.45)); ctx.closePath(); ctx.fill();
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    const s = src(), qq = s === "magnet" ? 1 : q();
+    if ($("showGrid").checked) drawGrid();
+    if ($("showArrows").checked) {
+      for (let px = 20; px < W; px += 40) for (let py = 20; py < H; py += 40) {
+        const [x, y] = toWorld(px, py), e = fieldAt(s, qq, x, y), m = Math.hypot(e[0], e[1]);
+        if (m === 0) continue;
+        if (s === "magnet" && Math.abs(x) < MAG.half + 0.005 && Math.abs(y) < MAG.thick + 0.005) continue;   /* the pole model is wrong inside the magnet */
+        const L = 16 * Math.min(1, Math.sqrt(m / (s === "magnet" ? 2e10 : 2e3)) + 0.25);
+        arrow(px - L / 2 * e[0] / m, py + L / 2 * e[1] / m, px + L / 2 * e[0] / m, py - L / 2 * e[1] / m, "#9aa0a6", 1.2);
+      }
+    }
+    if ($("showLines").checked) {
+      for (const pts of lines()) {
+        ctx.strokeStyle = "#555"; ctx.lineWidth = 1.2; ctx.beginPath();
+        pts.forEach(([x, y], i) => i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y))); ctx.stroke();
+        /* one arrowhead per line, in the middle of the part that is on screen */
+        const vis = [];
+        for (let i = 0; i + 1 < pts.length; i++) { const [a, b] = pts[i]; if (a > VIEW.x0 && a < VIEW.x1 && b > VIEW.y0 && b < VIEW.y1) vis.push(i); }
+        if (pts.length === 2) { const [a, b] = pts[0], [c, d] = pts[1], t = Math.min(0.12, 0.08 / Math.hypot(c - a, d - b)); const mx = a + (c - a) * t, my = b + (d - b) * t, ux = c - a, uy = d - b, n = Math.hypot(ux, uy); arrow(X(mx) - 6 * ux / n, Y(my) + 6 * uy / n, X(mx) + 6 * ux / n, Y(my) - 6 * uy / n, "#555", 1); }
+        else if (vis.length) { const k = vis[Math.floor(vis.length / 2)]; const [a, b] = pts[k], [c, d] = pts[k + 1]; const ux = c - a, uy = d - b, n = Math.hypot(ux, uy) || 1; arrow(X(c) - 6 * ux / n, Y(d) + 6 * uy / n, X(c) + 6 * ux / n, Y(d) - 6 * uy / n, "#555", 1); }
+      }
+    }
+    drawSource(s, qq);
+    const ol = outline();
+    if (ol.shape !== "none") {
+      ctx.strokeStyle = "#0b5cad"; ctx.lineWidth = 2.5; ctx.setLineDash([8, 5]); ctx.beginPath();
+      if (ol.shape === "circle") ctx.arc(X(ol.cx), Y(ol.cy), ol.R * S, 0, 2 * Math.PI);
+      else ctx.rect(X(ol.cx - ol.W / 2), Y(ol.cy + ol.H / 2), ol.W * S, ol.H * S);
+      ctx.stroke(); ctx.setLineDash([]);
+      if ($("showCross").checked && $("showLines").checked) {
+        for (const mk of crossings(lines(), ol)) {
+          const x = X(mk.x), y = Y(mk.y);
+          ctx.strokeStyle = "#b3261e"; ctx.lineWidth = 2;
+          if (mk.out) { ctx.beginPath(); ctx.arc(x, y, 7, 0, 2 * Math.PI); ctx.stroke(); }
+          else { ctx.beginPath(); ctx.moveTo(x - 6, y - 6); ctx.lineTo(x + 6, y + 6); ctx.moveTo(x + 6, y - 6); ctx.lineTo(x - 6, y + 6); ctx.stroke(); }
+        }
+      }
+    }
+    if (s !== "magnet") {
+      const px = X(Number($("px").value) / 100), py = Y(Number($("py").value) / 100);
+      ctx.fillStyle = "#fff"; ctx.strokeStyle = "#1f2328"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(px, py, 7, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px - 4, py); ctx.lineTo(px + 4, py); ctx.moveTo(px, py - 4); ctx.lineTo(px, py + 4); ctx.stroke();
+    }
+    scaleBar();
+    readouts();
+  }
+
+  function drawGrid() {
+    for (let i = -25; i <= 25; i++) {
+      const major = i % 5 === 0;
+      ctx.strokeStyle = i === 0 ? "#9aa0a6" : major ? "#d0d7de" : "#eef0f2"; ctx.lineWidth = i === 0 ? 1.5 : 1;
+      ctx.beginPath(); ctx.moveTo(X(i / 100), 0); ctx.lineTo(X(i / 100), H); ctx.stroke();
+      if (Math.abs(i) <= 17) { ctx.beginPath(); ctx.moveTo(0, Y(i / 100)); ctx.lineTo(W, Y(i / 100)); ctx.stroke(); }
+    }
+    ctx.fillStyle = "#57606a"; ctx.font = "11px system-ui";
+    for (let i = -20; i <= 20; i += 5) if (i !== 0) ctx.fillText(String(i), X(i / 100) + 2, Y(0) + 12);
+    for (let i = -15; i <= 15; i += 5) if (i !== 0) ctx.fillText(String(i), X(0) + 3, Y(i / 100) - 2);
+    ctx.fillText("cm", W - 22, Y(0) + 12);
+  }
+
+  function drawSource(s, qq) {
+    const pos = "#b3261e", neg = "#1a5fb4";
+    const dot = (x, y, c, sym) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(X(x), Y(y), 8, 0, 2 * Math.PI); ctx.fill(); ctx.fillStyle = "#fff"; ctx.font = "bold 13px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(sym, X(x), Y(y) + 1); ctx.textAlign = "start"; ctx.textBaseline = "alphabetic"; };
+    if (s === "arrange") {
+      for (const c of ARR) {
+        if (!c.on) { ctx.strokeStyle = "#9aa0a6"; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.arc(X(c.x), Y(c.y), 8, 0, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]); }
+        else dot(c.x, c.y, c.q > 0 ? pos : neg, c.q > 0 ? "+" : "−");
+        if (c.name && (c.name === "A" || c.name === "B" || ARR.length <= 8)) { ctx.fillStyle = "#1f2328"; ctx.font = "bold 12px system-ui"; ctx.fillText(c.name, X(c.x) + 10, Y(c.y) - 10); }
+      }
+    }
+    else if (s === "point" || s === "line") dot(0, 0, qq > 0 ? pos : neg, qq > 0 ? "+" : "−");
+    else if (s === "plane") { ctx.fillStyle = qq > 0 ? pos : neg; ctx.fillRect(0, Y(0) - 3, W, 6); }
+    else if (s === "dipole") { const p = qq > 0 ? 1 : -1; dot(p * DIP_SEP / 2, 0, pos, "+"); dot(-p * DIP_SEP / 2, 0, neg, "−"); }
+    else if (s === "short") { ctx.fillStyle = qq > 0 ? pos : neg; ctx.fillRect(X(-SHORT_HALF), Y(0) - 3, 2 * SHORT_HALF * S, 6); }
+    else if (s === "magnet") {
+      ctx.fillStyle = "rgba(179,38,30,0.25)"; ctx.fillRect(X(0), Y(MAG.thick), MAG.half * S, 2 * MAG.thick * S);
+      ctx.fillStyle = "rgba(26,95,180,0.25)"; ctx.fillRect(X(-MAG.half), Y(MAG.thick), MAG.half * S, 2 * MAG.thick * S);
+      ctx.strokeStyle = "#1f2328"; ctx.lineWidth = 1.5; ctx.strokeRect(X(-MAG.half), Y(MAG.thick), 2 * MAG.half * S, 2 * MAG.thick * S);
+      ctx.fillStyle = "#1f2328"; ctx.font = "bold 14px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("N", X(MAG.half * 0.8), Y(0)); ctx.fillText("S", X(-MAG.half * 0.8), Y(0)); ctx.textAlign = "start"; ctx.textBaseline = "alphabetic";
+    }
+  }
+
+  function scaleBar() {
+    const len = 0.05 * S;
+    ctx.strokeStyle = "#1f2328"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(16, H - 16); ctx.lineTo(16 + len, H - 16); ctx.moveTo(16, H - 21); ctx.lineTo(16, H - 11); ctx.moveTo(16 + len, H - 21); ctx.lineTo(16 + len, H - 11); ctx.stroke();
+    ctx.fillStyle = "#1f2328"; ctx.font = "13px system-ui"; ctx.fillText("5.0 cm", 16, H - 26);
+    $("viewNote").textContent = "Scale bar: 5.0 cm. The scale never changes. " + (src() === "magnet" ? "" : LINES_PER_NC + " field lines are drawn for each 1 nC" + (src() === "line" ? " per meter" : src() === "plane" ? " per square meter (lines spread across the view)" : "") + ".");
+  }
+
+  function readouts() {
+    const rows = [], s = src();
+    if (s !== "magnet") {
+      const x = Number($("px").value) / 100, y = Number($("py").value) / 100, e = fieldAt(s, q(), x, y), m = Math.hypot(e[0], e[1]);
+      const d = s === "plane" ? Math.abs(y) : Math.hypot(x, y);
+      rows.push(["Field at the probe", m < 1e-9 ? "0 N/C" : sci(m, "N/C")]);
+      rows.push(["Direction", m < 1e-9 ? "none" : Math.round(((Math.atan2(e[1], e[0]) * 180 / Math.PI) + 360) % 360) + "° from the right"]);
+      if (s === "arrange") { const c = (v) => Math.abs(v) < 1e-9 ? "0 N/C" : sci(v, "N/C"); rows.push(["x part (right is +)", c(e[0])], ["y part (up is +)", c(e[1])]); }
+      if (s !== "dipole" && s !== "short" && s !== "arrange") rows.push([s === "plane" ? "Probe distance from the plane" : s === "line" ? "Probe distance from the line" : "Probe distance from the charge", (d * 100).toFixed(1) + " cm"]);
+    }
+    const ol = outline();
+    if ($("showCross").checked && $("showLines").checked && ol.shape !== "none") {
+      const mk = crossings(lines(), ol), o = mk.filter((m) => m.out).length, i = mk.length - o;
+      rows.push(["Circles (out)", String(o)], ["X's (in)", String(i)], ["Circles minus X's", String(o - i)]);
+    }
+    $("readouts").innerHTML = rows.map(([a, b]) => "<tr><th scope=\"row\">" + a + "</th><td>" + b + "</td></tr>").join("");
+  }
+
+  /* Dragging: grab the probe if near it, otherwise the outline. */
+  let drag = null;
+  function pick(ev) {
+    const r = cv.getBoundingClientRect(), px = (ev.clientX - r.left) * W / r.width, py = (ev.clientY - r.top) * H / r.height;
+    return [px, py];
+  }
+  cv.addEventListener("pointerdown", (ev) => {
+    const [px, py] = pick(ev), [x, y] = toWorld(px, py);
+    const prx = Number($("px").value) / 100, pry = Number($("py").value) / 100;
+    if (src() !== "magnet" && Math.hypot(X(prx) - px, Y(pry) - py) < 18) drag = "probe";
+    else if ($("shape").value !== "none") drag = "outline";
+    if (drag) { cv.setPointerCapture(ev.pointerId); move(x, y); }
+  });
+  cv.addEventListener("pointermove", (ev) => { if (!drag) return; const [px, py] = pick(ev); const [x, y] = toWorld(px, py); move(x, y); });
+  cv.addEventListener("pointerup", () => { drag = null; });
+  function setR(id, v) { const el = $(id), st = Number(el.step); el.value = Math.min(Number(el.max), Math.max(Number(el.min), Math.round(v / st) * st)); }
+  function move(x, y) {
+    if (drag === "probe") { setR("px", x * 100); setR("py", y * 100); }
+    else { setR("cx", x * 100); setR("cy", y * 100); }
+    labels(); draw();
+  }
+
+  const PROBE = { three: [0, 3], ab: [0, 8], pair: [0, 4], square: [0, 0], ring: [0, 0], row: [0, 5] };
+  function loadPreset() {
+    setArrangement(presetCharges($("preset").value, Number($("n").value)));
+    const box = $("onBoxes"); box.innerHTML = "";
+    if (ARR.length <= 8) ARR.forEach((c, i) => {
+      const lab = document.createElement("label"), cb = document.createElement("input");
+      cb.type = "checkbox"; cb.checked = true;
+      cb.addEventListener("input", () => { ARR[i].on = cb.checked; draw(); });
+      lab.append(cb, " Charge " + c.name + " on (" + (c.q > 0 ? "+" : "−") + Math.abs(c.q).toFixed(1) + " nC)");
+      box.append(lab);
+    });
+  }
+  $("preset").addEventListener("input", () => { loadPreset(); const [a, b] = PROBE[$("preset").value]; $("px").value = a; $("py").value = b; });
+  $("n").addEventListener("input", loadPreset);
+  $("source").addEventListener("input", () => { if (src() === "arrange") { $("showGrid").checked = true; loadPreset(); const [a, b] = PROBE[$("preset").value]; $("px").value = a; $("py").value = b; } });
+  loadPreset();
+  document.querySelectorAll("input, select").forEach((el) => el.addEventListener("input", () => { labels(); draw(); }));
+  labels(); draw();
+}
+</script>
+</body>
+</html>
