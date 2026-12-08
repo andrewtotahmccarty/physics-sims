@@ -37,7 +37,7 @@
 <body>
 <header>
   <h1>Capacitor</h1>
-  <p class="sub">Two square metal plates and a 10 V battery. Change the gap and the plate size, connect or disconnect the battery, and slide in an insulating slab.</p>
+  <p class="sub">Two square metal plates and a 10 V battery. Change the gap and the plate size, connect or disconnect the battery, and slide in an insulating slab against the − plate.</p>
 </header>
 <main>
   <div class="layout">
@@ -61,7 +61,11 @@
         <input type="range" id="side" min="5" max="20" step="1" value="12">
       </div>
       <h2>Insulating slab</h2>
-      <div class="row checks"><label><input type="checkbox" id="slab"> Slab fills the gap</label></div>
+      <div class="row checks"><label><input type="checkbox" id="slab"> Slab in the gap, against the − plate</label></div>
+      <div class="row">
+        <label for="thick">Slab thickness <span class="val" id="thickVal"></span></label>
+        <input type="range" id="thick" min="0.5" max="5" step="0.5" value="5">
+      </div>
       <div class="row">
         <label for="kappa">Dielectric constant, κ <span class="val" id="kappaVal"></span></label>
         <input type="range" id="kappa" min="1" max="5" step="0.5" value="3">
@@ -78,10 +82,12 @@
           <tr><th>Charge on the + plate, Q</th><td id="rQ"></td></tr>
           <tr><th>Capacitance, C</th><td id="rC"></td></tr>
           <tr><th>Potential difference, ΔV</th><td id="rV"></td></tr>
-          <tr><th>Field between the plates, E</th><td id="rE"></td></tr>
+          <tr><th>Field in the empty gap</th><td id="rE"></td></tr>
+          <tr id="rowEs"><th>Field in the slab</th><td id="rEs"></td></tr>
           <tr><th>Field outside the plates</th><td id="rEo"></td></tr>
           <tr><th>Stored energy, U</th><td id="rU"></td></tr>
-          <tr><th>Stored energy per volume</th><td id="ru"></td></tr>
+          <tr><th>Stored energy per volume, empty gap</th><td id="ru"></td></tr>
+          <tr id="rowus"><th>Stored energy per volume, slab</th><td id="rus"></td></tr>
         </table>
       </div>
       <p class="note">Ideal plates: the field at the edges is left out. The gap is drawn magnified compared with the plate size.</p>
@@ -100,15 +106,17 @@ function state() {
   const s = parseFloat($("side").value) * 1e-2;         // m
   const slab = $("slab").checked;
   const k = slab ? parseFloat($("kappa").value) : 1;
+  const tt = slab ? Math.min(parseFloat($("thick").value) * 1e-3, d) : 0;   // slab thickness, m, against the − plate
   const A = s * s;
-  const C = k * EPS0 * A / d;
+  const C = EPS0 * A / ((d - tt) + tt / k);
   let Q, V;
   if (connected) { V = VBAT; Q = C * V; } else { Q = Qfrozen; V = Q / C; }
   const sigma = Q / A;
-  const E = V / d;                                      // field in the gap (in the slab when it is in)
+  const E = sigma / EPS0;                               // field in the empty part of the gap
+  const Es = E / k;                                     // field in the slab
   const U = 0.5 * Q * V;
   const sb = slab ? sigma * (1 - 1 / k) : 0;            // face charge per area on the slab
-  return { d, s, slab, k, A, C, Q, V, sigma, E, U, sb, u: 0.5 * EPS0 * k * E * E };
+  return { d, s, slab, k, tt, A, C, Q, V, sigma, E, Es, U, sb, u: 0.5 * EPS0 * E * E, us: 0.5 * EPS0 * k * Es * Es };
 }
 
 function sci(x, unit) {
@@ -147,28 +155,39 @@ function draw() {
   const xL = CX - gapPx / 2, xR = CX + gapPx / 2, yT = CY - half, yB = CY + half;
 
   // slab
+  const tPx = st.tt * 1000 * PX_PER_MM, xS = xR - tPx;  // slab's left face
   if (st.slab) {
-    g.fillStyle = "#e4e4e4"; g.fillRect(xL + 4, yT, gapPx - 8, 2 * half);
+    g.fillStyle = "#e4e4e4"; g.fillRect(xS + (tPx >= gapPx - 1 ? 4 : 0), yT, tPx - (tPx >= gapPx - 1 ? 4 : 0), 2 * half);
     g.fillStyle = "#555"; g.font = "12px system-ui, sans-serif"; g.textAlign = "center";
-    g.fillText("slab, κ = " + st.k.toFixed(1), CX, yB + 16);
+    g.fillText("slab, κ = " + st.k.toFixed(1), xS + tPx / 2, yB + 16);
   }
+  // potential at a distance x (m) from the − plate
+  const Vat = x => x <= st.tt ? st.Es * x : st.Es * st.tt + st.E * (x - st.tt);
+  const xAt = v => {                                    // distance from the − plate where V = v
+    const vs = st.Es * st.tt;
+    return v <= vs ? v / st.Es : st.tt + (v - vs) / st.E;
+  };
   // equipotentials (− plate at 0 V)
   if ($("showV").checked && st.V > 0) {
     g.setLineDash([6, 4]); g.strokeStyle = "#6a6a6a"; g.lineWidth = 1.4;
     g.fillStyle = "#444"; g.font = "11px system-ui, sans-serif"; g.textAlign = "center";
     for (let v = 2; v < st.V - 1e-9; v += 2) {
-      const x = xR - (v / st.V) * gapPx;
+      const x = xR - xAt(v) * 1000 * PX_PER_MM;
       g.beginPath(); g.moveTo(x, yT); g.lineTo(x, yB); g.stroke();
     }
     g.setLineDash([]);
   }
   // field arrows
   if ($("showE").checked) {
-    const L = Math.min(st.E * E_SCALE, gapPx - 10);
-    if (L >= 2) {
-      const nCols = Math.max(1, Math.floor((gapPx - 10) / 34));
+    const regions = st.slab ? [[xL, xS, st.E], [xS, xR, st.Es]] : [[xL, xR, st.E]];
+    for (const [a, b, Ef] of regions) {
+      const w = b - a;
+      if (w < 12) continue;
+      const L = Math.min(Ef * E_SCALE, w - 8);
+      if (L < 2) continue;
+      const nCols = Math.max(1, Math.floor((w - 6) / 34));
       for (let i = 0; i < nCols; i++) {
-        const xc = xL + (i + 0.5) * gapPx / nCols;
+        const xc = a + (i + 0.5) * w / nCols;
         for (let y = yT + 20; y < yB - 5; y += 40) arrow(xc - L / 2, y, xc + L / 2, y, "#7a7a7a", 1.8);
       }
     }
@@ -187,7 +206,7 @@ function draw() {
     marks(xL + 7, yT, yB, st.sigma, "+", "#000", 12);
     marks(xR - 7, yT, yB, st.sigma, "−", "#000", 12);
     if (st.slab) {
-      marks(xL + 16, yT, yB, st.sb, "−", "#666", 11);
+      marks(xS + 9, yT, yB, st.sb, "−", "#666", 11);
       marks(xR - 16, yT, yB, st.sb, "+", "#666", 11);
     }
   }
@@ -217,19 +236,26 @@ function draw() {
   $("rQ").textContent = (st.Q * 1e12).toFixed(2) + " pC";
   $("rC").textContent = (st.C * 1e12).toFixed(2) + " pF";
   $("rV").textContent = st.V.toFixed(2) + " V";
-  $("rE").textContent = st.E.toFixed(2) + " N/C";
+  $("rE").textContent = st.tt >= st.d - 1e-12 ? "no empty gap" : st.E.toFixed(2) + " N/C";
+  $("rEs").textContent = st.Es.toFixed(2) + " N/C";
+  $("rus").textContent = sci(st.us, "J/m³");
+  $("rowEs").classList.toggle("hidden", !st.slab);
+  $("rowus").classList.toggle("hidden", !st.slab);
   $("rEo").textContent = "0 N/C";
   $("rU").textContent = sci(st.U, "J");
-  $("ru").textContent = sci(st.u, "J/m³");
+  $("ru").textContent = st.tt >= st.d - 1e-12 ? "no empty gap" : sci(st.u, "J/m³");
   $("readouts").classList.toggle("hidden", !$("showR").checked);
   $("gapVal").textContent = parseFloat($("gap").value).toFixed(1) + " mm";
   $("sideVal").textContent = $("side").value + " cm";
   $("kappaVal").textContent = parseFloat($("kappa").value).toFixed(1);
-  $("kappa").disabled = !st.slab;
+  $("kappa").disabled = !st.slab; $("thick").disabled = !st.slab;
+  $("thick").max = $("gap").value;
+  $("thickVal").textContent = (st.slab ? st.tt * 1000 : parseFloat($("thick").value)).toFixed(1) + " mm"
+    + (st.slab && st.tt >= st.d - 1e-12 ? " (fills the gap)" : "");
   $("viewNote").textContent = (connected ? "Battery connected: the plates stay at a 10 V difference. "
     : "Battery disconnected: the charge on each plate cannot change. ")
     + (st.slab ? "Gray marks are the slab's face charges." : "");
-  cv.setAttribute("aria-label", `Plates ${$("gap").value} mm apart, ${$("side").value} cm on a side, battery ${connected ? "connected" : "disconnected"}${st.slab ? ", slab with kappa " + st.k.toFixed(1) : ""}. Q ${(st.Q * 1e12).toFixed(2)} pC, potential difference ${st.V.toFixed(2)} V, field ${st.E.toFixed(2)} N/C between the plates and zero outside.`);
+  cv.setAttribute("aria-label", `Plates ${$("gap").value} mm apart, ${$("side").value} cm on a side, battery ${connected ? "connected" : "disconnected"}${st.slab ? ", slab with kappa " + st.k.toFixed(1) : ""}. Q ${(st.Q * 1e12).toFixed(2)} pC, potential difference ${st.V.toFixed(2)} V, field ${st.E.toFixed(2)} N/C in the empty gap${st.slab ? " and " + st.Es.toFixed(2) + " N/C in the slab" : ""}, zero outside.`);
 }
 
 function setConnected(c) {
@@ -240,7 +266,7 @@ function setConnected(c) {
 }
 $("conn").onclick = () => setConnected(true);
 $("disc").onclick = () => setConnected(false);
-for (const id of ["gap", "side", "kappa", "slab", "showQ", "showE", "showV", "showR"]) $(id).addEventListener("input", draw);
+for (const id of ["gap", "side", "kappa", "thick", "slab", "showQ", "showE", "showV", "showR"]) $(id).addEventListener("input", draw);
 draw();
 </script>
 </body>
