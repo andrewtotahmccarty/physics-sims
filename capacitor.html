@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Capacitor</title>
+<style>
+  :root { --ink:#1f2328; --muted:#57606a; --line:#d0d7de; --panel:#f6f8fa; --accent:#0b5cad; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: #fff; line-height: 1.5; }
+  header, main { max-width: 980px; margin: 0 auto; padding: 0 16px; }
+  h1 { font-size: 1.5rem; margin: 16px 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 12px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; }
+  @media (max-width: 760px) { .layout { grid-template-columns: 1fr; } }
+  .stage { border: 1px solid var(--line); border-radius: 8px; padding: 8px; align-self: start; }
+  canvas { width: 100%; height: auto; display: block; }
+  .panel { border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: var(--panel); }
+  .panel h2 { font-size: 1rem; margin: 12px 0 8px; }
+  .panel h2:first-child { margin-top: 0; }
+  .row { margin-bottom: 10px; }
+  .row label { display: block; font-weight: 600; font-size: 0.95rem; }
+  .row .val { font-weight: 400; color: var(--muted); }
+  input[type=range] { width: 100%; }
+  .checks label { display: block; font-weight: 400; }
+  .switch { display: flex; gap: 6px; }
+  .switch button { flex: 1; font: inherit; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+  .switch button[aria-pressed=true] { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .readouts table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+  .readouts th { text-align: left; font-weight: 600; padding: 2px 4px 2px 0; vertical-align: top; }
+  .readouts td { text-align: right; padding: 2px 0; font-variant-numeric: tabular-nums; }
+  .note { color: var(--muted); font-size: 0.9rem; margin-top: 8px; }
+  .hidden { display: none; }
+  footer { max-width: 980px; margin: 16px auto; padding: 0 16px; color: var(--muted); font-size: 0.85rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Capacitor</h1>
+  <p class="sub">Two square metal plates and a 10 V battery. Change the gap and the plate size, connect or disconnect the battery, and slide in an insulating slab.</p>
+</header>
+<main>
+  <div class="layout">
+    <div class="stage">
+      <canvas id="view" width="640" height="490" role="img" aria-label="Side view of two metal plates with their charges, field, and equipotentials, wired to a battery"></canvas>
+      <p class="note" id="viewNote"></p>
+    </div>
+    <div class="panel">
+      <h2>Battery</h2>
+      <div class="row switch" role="group" aria-label="Battery">
+        <button id="conn" aria-pressed="true">Connected</button>
+        <button id="disc" aria-pressed="false">Disconnected</button>
+      </div>
+      <h2>Plates</h2>
+      <div class="row">
+        <label for="gap">Gap <span class="val" id="gapVal"></span></label>
+        <input type="range" id="gap" min="1" max="5" step="0.5" value="3">
+      </div>
+      <div class="row">
+        <label for="side">Side length of each plate <span class="val" id="sideVal"></span></label>
+        <input type="range" id="side" min="5" max="20" step="1" value="12">
+      </div>
+      <h2>Insulating slab</h2>
+      <div class="row checks"><label><input type="checkbox" id="slab"> Slab fills the gap</label></div>
+      <div class="row">
+        <label for="kappa">Dielectric constant, κ <span class="val" id="kappaVal"></span></label>
+        <input type="range" id="kappa" min="1" max="5" step="0.5" value="3">
+      </div>
+      <h2>Show</h2>
+      <div class="row checks">
+        <label><input type="checkbox" id="showQ" checked> Charges</label>
+        <label><input type="checkbox" id="showE" checked> Field arrows</label>
+        <label><input type="checkbox" id="showV" checked> Equipotentials (every 2 V)</label>
+        <label><input type="checkbox" id="showR" checked> Readouts</label>
+      </div>
+      <div class="readouts" id="readouts">
+        <table>
+          <tr><th>Charge on the + plate, Q</th><td id="rQ"></td></tr>
+          <tr><th>Capacitance, C</th><td id="rC"></td></tr>
+          <tr><th>Potential difference, ΔV</th><td id="rV"></td></tr>
+          <tr><th>Field between the plates, E</th><td id="rE"></td></tr>
+          <tr><th>Field outside the plates</th><td id="rEo"></td></tr>
+          <tr><th>Stored energy, U</th><td id="rU"></td></tr>
+          <tr><th>Stored energy per volume</th><td id="ru"></td></tr>
+        </table>
+      </div>
+      <p class="note">Ideal plates: the field at the edges is left out. The gap is drawn magnified compared with the plate size.</p>
+    </div>
+  </div>
+</main>
+<footer>Phys 4B workbook simulation. Spacing of the + and − marks shows charge per area: closer marks, more charge on each square centimeter. Field arrows use one fixed scale; equipotentials are 2 V apart, measured from the − plate at 0 V.</footer>
+<script>
+const EPS0 = 8.85e-12, VBAT = 10;
+const $ = id => document.getElementById(id);
+const cv = $("view"), g = cv.getContext("2d");
+let connected = true, Qfrozen = null;
+
+function state() {
+  const d = parseFloat($("gap").value) * 1e-3;          // m
+  const s = parseFloat($("side").value) * 1e-2;         // m
+  const slab = $("slab").checked;
+  const k = slab ? parseFloat($("kappa").value) : 1;
+  const A = s * s;
+  const C = k * EPS0 * A / d;
+  let Q, V;
+  if (connected) { V = VBAT; Q = C * V; } else { Q = Qfrozen; V = Q / C; }
+  const sigma = Q / A;
+  const E = V / d;                                      // field in the gap (in the slab when it is in)
+  const U = 0.5 * Q * V;
+  const sb = slab ? sigma * (1 - 1 / k) : 0;            // face charge per area on the slab
+  return { d, s, slab, k, A, C, Q, V, sigma, E, U, sb, u: 0.5 * EPS0 * k * E * E };
+}
+
+function sci(x, unit) {
+  if (x === 0) return "0 " + unit;
+  const e = Math.floor(Math.log10(Math.abs(x)));
+  const m = x / Math.pow(10, e);
+  const sup = String(e).replace("-", "⁻").replace(/[0-9]/g, c => "⁰¹²³⁴⁵⁶⁷⁸⁹"[c]);
+  return m.toFixed(2) + " × 10" + sup + " " + unit;
+}
+
+// ---------- drawing (fixed scales) ----------
+const PX_PER_MM = 60, PX_PER_CM = 17, CX = 300, CY = 215;
+const E_SCALE = 45 / 10000;   // px of arrow per N/C
+const MARK_C = 1.0e-6;        // spacing (px) = MARK_C / sigma, so closer marks mean more charge per area
+
+function marks(x, y0, y1, sigma, sym, color, size) {
+  if (sigma <= 0) return;
+  const spacing = Math.max(5, MARK_C / sigma);
+  g.fillStyle = color; g.font = `bold ${size}px system-ui, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
+  for (let y = y0 + spacing / 2; y < y1; y += spacing) g.fillText(sym, x, y);
+}
+
+function arrow(x1, y1, x2, y2, color, w) {
+  g.strokeStyle = color; g.fillStyle = color; g.lineWidth = w;
+  g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+  const a = Math.atan2(y2 - y1, x2 - x1), h = 6;
+  g.beginPath(); g.moveTo(x2, y2);
+  g.lineTo(x2 - h * Math.cos(a - 0.45), y2 - h * Math.sin(a - 0.45));
+  g.lineTo(x2 - h * Math.cos(a + 0.45), y2 - h * Math.sin(a + 0.45)); g.closePath(); g.fill();
+}
+
+function draw() {
+  const st = state();
+  g.clearRect(0, 0, cv.width, cv.height);
+  const gapPx = st.d * 1000 * PX_PER_MM, half = st.s * 100 * PX_PER_CM / 2;
+  const xL = CX - gapPx / 2, xR = CX + gapPx / 2, yT = CY - half, yB = CY + half;
+
+  // slab
+  if (st.slab) {
+    g.fillStyle = "#e4e4e4"; g.fillRect(xL + 4, yT, gapPx - 8, 2 * half);
+    g.fillStyle = "#555"; g.font = "12px system-ui, sans-serif"; g.textAlign = "center";
+    g.fillText("slab, κ = " + st.k.toFixed(1), CX, yB + 16);
+  }
+  // equipotentials (− plate at 0 V)
+  if ($("showV").checked && st.V > 0) {
+    g.setLineDash([6, 4]); g.strokeStyle = "#6a6a6a"; g.lineWidth = 1.4;
+    g.fillStyle = "#444"; g.font = "11px system-ui, sans-serif"; g.textAlign = "center";
+    for (let v = 2; v < st.V - 1e-9; v += 2) {
+      const x = xR - (v / st.V) * gapPx;
+      g.beginPath(); g.moveTo(x, yT); g.lineTo(x, yB); g.stroke();
+    }
+    g.setLineDash([]);
+  }
+  // field arrows
+  if ($("showE").checked) {
+    const L = Math.min(st.E * E_SCALE, gapPx - 10);
+    if (L >= 2) {
+      const nCols = Math.max(1, Math.floor((gapPx - 10) / 34));
+      for (let i = 0; i < nCols; i++) {
+        const xc = xL + (i + 0.5) * gapPx / nCols;
+        for (let y = yT + 20; y < yB - 5; y += 40) arrow(xc - L / 2, y, xc + L / 2, y, "#7a7a7a", 1.8);
+      }
+    }
+    g.fillStyle = "#9a9a9a";
+    for (const xs of [[40, xL - 40], [xR + 40, cv.width - 40]])
+      for (let x = xs[0]; x <= xs[1]; x += 34)
+        for (let y = yT + 20; y < yB - 5; y += 40) { g.beginPath(); g.arc(x, y, 1.6, 0, 2 * Math.PI); g.fill(); }
+    g.fillStyle = "#555"; g.font = "12px system-ui, sans-serif"; g.textAlign = "center";
+    g.fillText("E = 0 outside", (40 + xL - 40) / 2, yT - 10);
+    g.fillText("E = 0 outside", (xR + cv.width) / 2, yT - 10);
+  }
+  // plates
+  g.fillStyle = "#222"; g.fillRect(xL - 6, yT, 6, 2 * half); g.fillRect(xR, yT, 6, 2 * half);
+  // charges
+  if ($("showQ").checked) {
+    marks(xL + 7, yT, yB, st.sigma, "+", "#000", 12);
+    marks(xR - 7, yT, yB, st.sigma, "−", "#000", 12);
+    if (st.slab) {
+      marks(xL + 16, yT, yB, st.sb, "−", "#666", 11);
+      marks(xR - 16, yT, yB, st.sb, "+", "#666", 11);
+    }
+  }
+  // labels: plate potentials
+  g.fillStyle = "#000"; g.font = "bold 13px system-ui, sans-serif"; g.textAlign = "center";
+  g.textAlign = "right"; g.fillText("+ plate", xL - 2, yT - 26); g.textAlign = "left"; g.fillText("− plate", xR + 2, yT - 26); g.textAlign = "center";
+  // battery and wires
+  const yW = 445;
+  g.strokeStyle = "#000"; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(xL - 3, yB); g.lineTo(xL - 3, yW); g.lineTo(CX - 14, yW); g.stroke();
+  g.beginPath(); g.moveTo(xR + 3, yB); g.lineTo(xR + 3, yW); g.lineTo(CX + 10, yW); g.stroke();
+  g.lineWidth = 3; g.beginPath(); g.moveTo(CX - 14, yW - 14); g.lineTo(CX - 14, yW + 14); g.stroke();
+  g.lineWidth = 3; g.beginPath(); g.moveTo(CX + 10, yW - 7); g.lineTo(CX + 10, yW + 7); g.stroke();
+  g.font = "12px system-ui, sans-serif"; g.fillText("10 V", CX - 2, yW + 28);
+  g.fillText("+", CX - 24, yW - 14); g.fillText("−", CX + 20, yW - 14);
+  // switch on the left wire's vertical run
+  const sy = (yB + yW) / 2, xw = xL - 3;
+  g.fillStyle = "#fff"; g.fillRect(xw - 4, sy - 14, 8, 28);
+  g.fillStyle = "#000"; g.beginPath(); g.arc(xw, sy - 14, 3, 0, 2 * Math.PI); g.arc(xw, sy + 14, 3, 0, 2 * Math.PI); g.fill();
+  g.lineWidth = 2; g.beginPath(); g.moveTo(xw, sy + 14);
+  if (connected) g.lineTo(xw, sy - 14); else g.lineTo(xw - 16, sy - 10);
+  g.stroke();
+  g.font = "11px system-ui, sans-serif"; g.textAlign = "right";
+  g.fillText(connected ? "switch closed" : "switch open", xw - 20, sy + 4); g.textAlign = "center";
+
+  // readouts
+  $("rQ").textContent = (st.Q * 1e12).toFixed(2) + " pC";
+  $("rC").textContent = (st.C * 1e12).toFixed(2) + " pF";
+  $("rV").textContent = st.V.toFixed(2) + " V";
+  $("rE").textContent = st.E.toFixed(2) + " N/C";
+  $("rEo").textContent = "0 N/C";
+  $("rU").textContent = sci(st.U, "J");
+  $("ru").textContent = sci(st.u, "J/m³");
+  $("readouts").classList.toggle("hidden", !$("showR").checked);
+  $("gapVal").textContent = parseFloat($("gap").value).toFixed(1) + " mm";
+  $("sideVal").textContent = $("side").value + " cm";
+  $("kappaVal").textContent = parseFloat($("kappa").value).toFixed(1);
+  $("kappa").disabled = !st.slab;
+  $("viewNote").textContent = (connected ? "Battery connected: the plates stay at a 10 V difference. "
+    : "Battery disconnected: the charge on each plate cannot change. ")
+    + (st.slab ? "Gray marks are the slab's face charges." : "");
+  cv.setAttribute("aria-label", `Plates ${$("gap").value} mm apart, ${$("side").value} cm on a side, battery ${connected ? "connected" : "disconnected"}${st.slab ? ", slab with kappa " + st.k.toFixed(1) : ""}. Q ${(st.Q * 1e12).toFixed(2)} pC, potential difference ${st.V.toFixed(2)} V, field ${st.E.toFixed(2)} N/C between the plates and zero outside.`);
+}
+
+function setConnected(c) {
+  if (!c && connected) Qfrozen = state().Q;
+  connected = c;
+  $("conn").setAttribute("aria-pressed", String(c)); $("disc").setAttribute("aria-pressed", String(!c));
+  draw();
+}
+$("conn").onclick = () => setConnected(true);
+$("disc").onclick = () => setConnected(false);
+for (const id of ["gap", "side", "kappa", "slab", "showQ", "showE", "showV", "showR"]) $(id).addEventListener("input", draw);
+draw();
+</script>
+</body>
+</html>
