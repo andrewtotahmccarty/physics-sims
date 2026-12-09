@@ -45,6 +45,9 @@
   .mat.c2 { grid-template-columns: auto auto; }
   .mat.c1 { grid-template-columns: auto; }
   i.v { font-family: "Times New Roman", Times, serif; font-size: 1.1em; }
+  .wlrow { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 8px; }
+  .wlrow label { font-weight: 600; font-size: 0.95rem; }
+  .wlrow label.inl { font-weight: 400; }
   .note { color: var(--muted); font-size: 0.9rem; margin-top: 8px; }
   .key { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.85rem; color: var(--muted); margin-top: 6px; }
   .sw { display: inline-block; width: 26px; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 4px; }
@@ -143,6 +146,21 @@
   </div>
 
   <div class="wide">
+    <h2>Worldlines</h2>
+    <div class="wlrow">
+      <label for="wlStart">Start at</label> <select id="wlStart"></select>
+      <label for="wlBeta">Speed, <i class="v">v</i>/<i class="v">c</i></label> <input type="number" id="wlBeta" min="-1" max="1" step="0.05" value="0.6" style="width:5em">
+      <button type="button" id="addWl">Draw worldline</button>
+      <label class="inl"><input type="checkbox" id="showFan"> Slope fan at the start</label>
+    </div>
+    <div class="wlrow">
+      <label for="wlAt">Where is each worldline at <i class="v">ct</i> =</label> <input type="number" id="wlAt" step="0.5" value="10" style="width:5em">
+    </div>
+    <div aria-live="polite"><table class="ev" id="wlTable"></table></div>
+    <p class="note">A worldline that starts at (<i class="v">ct</i>₀, <i class="v">x</i>₀) and moves at <i class="v">v</i> follows <i class="v">x</i> = <i class="v">x</i>₀ + (<i class="v">v</i>/<i class="v">c</i>)(<i class="v">ct</i> − <i class="v">ct</i>₀). Its slope Δ(<i class="v">ct</i>)/Δ<i class="v">x</i> is <i class="v">c</i>/<i class="v">v</i>. The slope fan shows lines for <i class="v">v</i>/<i class="v">c</i> = 0, ±0.2, ±0.4, ±0.6, ±0.8 and light, so you can compare before you calculate.</p>
+  </div>
+
+  <div class="wide">
     <h2>The boost as a matrix</h2>
     <div class="row">
       <label for="matEv">Event to transform</label>
@@ -173,6 +191,8 @@ if (typeof document !== "undefined") {
   const $ = (id) => document.getElementById(id);
   const cv = $("view"), ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
   let events = [];
+  let worldlines = [];
+  let fanExtra = null;
   const NAMES = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 
   function view() { const R = Number($("zoom").value); return { x0: -R, x1: R, t0: -0.4 * R, t1: 1.35 * R, R }; }
@@ -260,6 +280,24 @@ if (typeof document !== "undefined") {
         }
       }
     }
+    /* worldlines and slope fan */
+    for (const w of worldlines) {
+      const top = v.t1, xEnd = w.x0 + w.b * (top - w.ct0);
+      const light = Math.abs(Math.abs(w.b) - 1) < 1e-9;
+      line(w.ct0, w.x0, top, xEnd, "#1a4f8b", 2.6, light ? [8, 5] : null);
+      const tl = Math.min(top - 0.6, w.ct0 + 0.8 * (top - w.ct0)), xl = w.x0 + w.b * (tl - w.ct0);
+      text(w.name, tl, xl, "#1a4f8b", "bold 13px system-ui", "left", 6, 0);
+    }
+    if ($("showFan").checked) {
+      const [fc, fx] = startPoint(), L = 0.42 * R;
+      for (const fb of [-1, -0.8, -0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6, 0.8, 1]) {
+        const light = Math.abs(fb) === 1, n = Math.hypot(1, fb), dt = L / n, dx = L * fb / n;
+        line(fc, fx, fc + dt, fx + dx, light ? "#c98a00" : "#6e7781", light ? 2 : 1.4, light ? [6, 4] : null);
+        const lab = fb === 1 ? "light" : fb === -1 ? "light" : fb === 0 ? "0" : fmt(fb, 1);
+        const k = 1.1, tt = fc + dt * k, tx = fx + dx * k;
+        text(lab, tt, tx, light ? "#8a5a00" : "#57606a", "11px system-ui", fb > 0 ? "left" : fb < 0 ? "right" : "center", fb > 0 ? 1 : fb < 0 ? -1 : 0, 3);
+      }
+    }
     /* events */
     for (const e of events) {
       ctx.fillStyle = "#1f2328"; ctx.beginPath(); ctx.arc(X(e.x), Y(e.ct), 5, 0, 2 * Math.PI); ctx.fill();
@@ -324,7 +362,41 @@ if (typeof document !== "undefined") {
     $("matrix").innerHTML = general + example;
   }
 
-  function update() { readFrame(); table(); matrix(); draw(); }
+  function startPoint() {
+    const val = $("wlStart").value || "0,0";
+    const [a, b] = val.split(",").map(Number); return [a, b];
+  }
+  function startOptions() {
+    const sel = $("wlStart"), keep = sel.value;
+    const opts = [["0,0", "O (0, 0)"]].concat(events.map((e) => [e.ct + "," + e.x, e.name + " (" + fmt(e.ct, 1) + ", " + fmt(e.x, 1) + ")"]));
+    if (fanExtra && !opts.some((o) => o[0] === fanExtra)) opts.push([fanExtra, "(" + fanExtra.replace(",", ", ") + ")"]);
+    sel.innerHTML = opts.map(([v, t]) => "<option value='" + v + "'>" + t + "</option>").join("");
+    if (opts.some((o) => o[0] === keep)) sel.value = keep;
+    else if (fanExtra) sel.value = fanExtra;
+  }
+  function wlTable() {
+    const at = Number($("wlAt").value), u = unit();
+    let h = "<tr><th scope='col'>Worldline</th><th scope='col'>Starts at (<i class='v'>ct</i>, <i class='v'>x</i>)</th><th scope='col'><i class='v'>v</i>/<i class='v'>c</i></th>" +
+      "<th scope='col'>Slope <i class='v'>c</i>/<i class='v'>v</i></th><th scope='col'><i class='v'>x</i> at <i class='v'>ct</i> = " + fmt(at, 1) + " (" + u + ")</th><th scope='col'><span class='vh'>Remove</span></th></tr>";
+    if (!worldlines.length) h += "<tr><td colspan='6'>No worldlines yet.</td></tr>";
+    worldlines.forEach((w, i) => {
+      const slope = Math.abs(w.b) < 1e-9 ? "vertical" : fmt(1 / w.b);
+      const xa = isFinite(at) && at >= w.ct0 ? fmt(w.x0 + w.b * (at - w.ct0)) : "before it starts";
+      h += "<tr><th scope='row'>" + w.name + "</th><td>(" + fmt(w.ct0, 1) + ", " + fmt(w.x0, 1) + ")</td><td>" + fmt(w.b) + "</td><td>" + slope +
+        "</td><td>" + xa + "</td><td><button type='button' data-wrm='" + i + "' aria-label='Remove worldline " + w.name + "'>×</button></td></tr>";
+    });
+    $("wlTable").innerHTML = h;
+    $("wlTable").querySelectorAll("[data-wrm]").forEach((bt) => bt.addEventListener("click", () => { worldlines.splice(Number(bt.dataset.wrm), 1); update(); }));
+  }
+  function addWorldline(ct0, x0, b) {
+    if (!isFinite(ct0) || !isFinite(x0) || !isFinite(b) || Math.abs(b) > 1) return;
+    let n = 1; while (worldlines.some((w) => w.name === "W" + n)) n++;
+    worldlines.push({ ct0, x0, b, name: "W" + n }); update();
+  }
+  $("addWl").addEventListener("click", () => { const [a, b] = startPoint(); addWorldline(a, b, Number($("wlBeta").value)); });
+  ["showFan", "wlStart", "wlAt"].forEach((id) => $(id).addEventListener("input", update));
+
+  function update() { readFrame(); table(); startOptions(); wlTable(); matrix(); draw(); }
 
   function nextName() { for (const c of NAMES) if (!events.some((e) => e.name === c)) return c; return "?"; }
   function addEvent(ct, x, name) { events.push({ ct, x, name: (name || "").trim() || nextName() }); update(); }
@@ -364,6 +436,9 @@ if (typeof document !== "undefined") {
     if (h.has("beta")) { const b = Number(h.get("beta")); if (isFinite(b) && Math.abs(b) <= 0.95) $("beta").value = b; }
     if (h.has("zoom") && ["6", "12", "20"].includes(h.get("zoom"))) $("zoom").value = h.get("zoom");
     if (h.has("unit") && ["lmin", "ly", "km", "m"].includes(h.get("unit"))) $("unit").value = h.get("unit");
+    if (h.has("wl")) worldlines = h.get("wl").split(";").map((t) => t.split(",").map(Number)).filter((a) => a.length >= 3 && a.every(isFinite) && Math.abs(a[2]) <= 1)
+      .map((a, i) => ({ ct0: a[0], x0: a[1], b: a[2], name: "W" + (i + 1) }));
+    if (h.has("fan")) { const f = h.get("fan").split(",").map(Number); if (f.length === 2 && f.every(isFinite)) { fanExtra = f[0] + "," + f[1]; $("showFan").checked = true; } }
     if (h.has("ev")) events = h.get("ev").split(";").map((t) => t.split(",")).filter((a) => a.length >= 2 && isFinite(Number(a[0])) && isFinite(Number(a[1])))
       .map((a, i) => ({ ct: Number(a[0]), x: Number(a[1]), name: (a[2] || NAMES[i]).slice(0, 3) }));
   }
