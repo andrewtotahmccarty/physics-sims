@@ -36,6 +36,11 @@
   .wide { margin-top: 16px; border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
   .wide h2 { font-size: 1rem; margin: 0 0 8px; }
   .matrix { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+  .mpair { display: flex; flex-wrap: wrap; gap: 16px 40px; align-items: flex-start; }
+  .mblock { display: flex; flex-direction: column; gap: 8px; }
+  .mblock + .mblock { border-left: 1px solid var(--line); padding-left: 32px; }
+  .mcap { font-size: 0.9rem; color: var(--muted); font-weight: 600; }
+  .mrows { font-size: 1rem; line-height: 1.7; font-variant-numeric: tabular-nums; }
   .mat { display: inline-grid; border-left: 2px solid var(--ink); border-right: 2px solid var(--ink); border-radius: 6px; padding: 2px 8px; gap: 2px 14px; text-align: right; }
   .mat.c2 { grid-template-columns: auto auto; }
   .mat.c1 { grid-template-columns: auto; }
@@ -143,7 +148,7 @@
       <label for="matEv">Event to transform</label>
       <select id="matEv"></select>
     </div>
-    <div class="matrix" id="matrix" aria-live="polite"></div>
+    <div class="mpair" id="matrix" aria-live="polite"></div>
     <p class="note">Each row of the matrix gives one equation: the top row gives <i class="v">ct</i>′, the bottom row gives <i class="v">x</i>′.</p>
   </div>
 </main>
@@ -299,13 +304,24 @@ if (typeof document !== "undefined") {
   function matrix() {
     const b = beta(), g = gammaOf(b), i = $("matEv").value;
     const cell = (s) => "<span>" + s + "</span>";
-    const M = "<span class='mat c2'>" + [fmt(g, 3), fmt(-g * b, 3), fmt(-g * b, 3), fmt(g, 3)].map(cell).join("") + "</span>";
-    if (i === "" || !events[Number(i)]) { $("matrix").innerHTML = M + "<span>Add an event to see it transformed.</span>"; return; }
-    const e = events[Number(i)], [tp, xp] = boost(b, e.ct, e.x);
     const col = (a, c) => "<span class='mat c1'>" + cell(a) + cell(c) + "</span>";
-    $("matrix").innerHTML = col("<i class='v'>ct</i>′", "<i class='v'>x</i>′") + "<span>=</span>" + M + col(fmt(e.ct), fmt(e.x)) + "<span>=</span>" + col(fmt(tp), fmt(xp)) +
-      "<div style='flex-basis:100%;font-size:0.95rem;color:#57606a'>Top row: " + fmt(g, 3) + "(" + fmt(e.ct) + ") + (" + fmt(-g * b, 3) + ")(" + fmt(e.x) + ") = " + fmt(tp) +
-      ". Bottom row: (" + fmt(-g * b, 3) + ")(" + fmt(e.ct) + ") + " + fmt(g, 3) + "(" + fmt(e.x) + ") = " + fmt(xp) + ".</div>";
+    const mat = (p, q, r, s) => "<span class='mat c2'>" + [p, q, r, s].map(cell).join("") + "</span>";
+    const V = (s) => "<i class='v'>" + s + "</i>";
+    const general = "<div class='mblock'><div class='mcap'>General form</div><div class='matrix'>" +
+      col(V("ct") + "′", V("x") + "′") + "<span>=</span>" + mat("γ", "−γβ", "−γβ", "γ") + col(V("ct"), V("x")) + "</div>" +
+      "<div class='mrows'>" + V("ct") + "′ = γ" + V("ct") + " − γβ" + V("x") + "<br>" + V("x") + "′ = −γβ" + V("ct") + " + γ" + V("x") +
+      "</div><div class='mcap'>β = " + V("v") + "/" + V("c") + ", γ = 1/√(1 − β²)</div></div>";
+    const M = mat(fmt(g, 3), fmt(-g * b, 3), fmt(-g * b, 3), fmt(g, 3));
+    let example;
+    if (i === "" || !events[Number(i)]) example = "<div class='mblock'><div class='mcap'>This frame</div><div class='matrix'>" + M + "</div><div class='mrows'>Add an event to see it transformed.</div></div>";
+    else {
+      const e = events[Number(i)], [tp, xp] = boost(b, e.ct, e.x);
+      example = "<div class='mblock'><div class='mcap'>Event " + e.name + ", " + V("v") + "/" + V("c") + " = " + fmt(b) + "</div><div class='matrix'>" +
+        col(V("ct") + "′", V("x") + "′") + "<span>=</span>" + M + col(fmt(e.ct), fmt(e.x)) + "<span>=</span>" + col(fmt(tp), fmt(xp)) + "</div>" +
+        "<div class='mrows'>" + V("ct") + "′ = " + fmt(g, 3) + "(" + fmt(e.ct) + ") + (" + fmt(-g * b, 3) + ")(" + fmt(e.x) + ") = " + fmt(tp) +
+        "<br>" + V("x") + "′ = (" + fmt(-g * b, 3) + ")(" + fmt(e.ct) + ") + " + fmt(g, 3) + "(" + fmt(e.x) + ") = " + fmt(xp) + "</div></div>";
+    }
+    $("matrix").innerHTML = general + example;
   }
 
   function update() { readFrame(); table(); matrix(); draw(); }
@@ -338,6 +354,20 @@ if (typeof document !== "undefined") {
   });
   document.querySelectorAll("[data-beta]").forEach((bt) => bt.addEventListener("click", () => { $("beta").value = bt.dataset.beta; update(); }));
   document.querySelectorAll("input[type=checkbox], input[type=range], select:not(#preset)").forEach((el) => el.addEventListener("input", update));
+  /* Settings from the address, for links in the course pages, for example
+     spacetime.html#beta=0.6&axes=1&ticks=1&time=1&space=0&grid=1&pgrid=0&curve=0&zoom=12&unit=lmin&ev=10,6,B;6,6,F */
+  function fromHash() {
+    const h = new URLSearchParams(location.hash.slice(1));
+    if (![...h.keys()].length) return;
+    const box = { axes: "showAxes", ticks: "showTicks", time: "showTime", space: "showSpace", grid: "showGrid", pgrid: "showPGrid", cone: "showCone", curve: "showEvCurve" };
+    for (const [k, id] of Object.entries(box)) if (h.has(k)) $(id).checked = h.get(k) === "1";
+    if (h.has("beta")) { const b = Number(h.get("beta")); if (isFinite(b) && Math.abs(b) <= 0.95) $("beta").value = b; }
+    if (h.has("zoom") && ["6", "12", "20"].includes(h.get("zoom"))) $("zoom").value = h.get("zoom");
+    if (h.has("unit") && ["lmin", "ly", "km", "m"].includes(h.get("unit"))) $("unit").value = h.get("unit");
+    if (h.has("ev")) events = h.get("ev").split(";").map((t) => t.split(",")).filter((a) => a.length >= 2 && isFinite(Number(a[0])) && isFinite(Number(a[1])))
+      .map((a, i) => ({ ct: Number(a[0]), x: Number(a[1]), name: (a[2] || NAMES[i]).slice(0, 3) }));
+  }
+  fromHash();
   update();
 }
 </script>
