@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spacetime Diagrams</title>
+<style>
+  :root { --ink:#1f2328; --muted:#57606a; --line:#d0d7de; --panel:#f6f8fa; --accent:#8a6a12; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: #fff; line-height: 1.5; }
+  header, main { max-width: 1040px; margin: 0 auto; padding: 0 16px; }
+  h1 { font-size: 1.5rem; margin: 16px 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 12px; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 16px; }
+  @media (max-width: 800px) { .layout { grid-template-columns: 1fr; } }
+  .stage { border: 1px solid var(--line); border-radius: 8px; padding: 8px; align-self: start; }
+  canvas { width: 100%; height: auto; display: block; touch-action: none; cursor: crosshair; }
+  .panel { border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: var(--panel); }
+  .panel h2 { font-size: 1rem; margin: 14px 0 8px; }
+  .panel h2:first-child { margin-top: 0; }
+  .row { margin-bottom: 10px; }
+  .row label { font-weight: 600; font-size: 0.95rem; }
+  .row .val { font-weight: 400; color: var(--muted); }
+  input[type=range] { width: 100%; }
+  select, input[type=number], input[type=text] { font: inherit; padding: 3px 4px; }
+  .checks label { display: block; font-weight: 400; }
+  .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  button { font: inherit; padding: 3px 10px; border: 1px solid #8c959f; border-radius: 6px; background: #fff; cursor: pointer; }
+  button:hover { background: #eef0f2; }
+  .add { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; align-items: end; }
+  .add label { font-weight: 400; font-size: 0.85rem; display: block; }
+  .add input { width: 100%; }
+  table.ev { width: 100%; border-collapse: collapse; font-size: 0.9rem; margin-top: 8px; }
+  table.ev th, table.ev td { border-bottom: 1px solid var(--line); padding: 3px 4px; text-align: right; font-variant-numeric: tabular-nums; }
+  table.ev th:first-child, table.ev td:first-child { text-align: left; }
+  .wide { margin-top: 16px; border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+  .wide h2 { font-size: 1rem; margin: 0 0 8px; }
+  .matrix { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+  .mat { display: inline-grid; border-left: 2px solid var(--ink); border-right: 2px solid var(--ink); border-radius: 6px; padding: 2px 8px; gap: 2px 14px; text-align: right; }
+  .mat.c2 { grid-template-columns: auto auto; }
+  .mat.c1 { grid-template-columns: auto; }
+  i.v { font-family: "Times New Roman", Times, serif; font-size: 1.1em; }
+  .note { color: var(--muted); font-size: 0.9rem; margin-top: 8px; }
+  .key { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.85rem; color: var(--muted); margin-top: 6px; }
+  .sw { display: inline-block; width: 26px; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 4px; }
+  footer { max-width: 1040px; margin: 16px auto; padding: 0 16px; color: var(--muted); font-size: 0.85rem; }
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Spacetime Diagrams</h1>
+  <p class="sub">Place events, draw a moving frame's axes, and compare coordinates in both frames. Click the diagram to add an event, or type its coordinates.</p>
+</header>
+<main>
+  <div class="layout">
+    <div class="stage">
+      <canvas id="view" width="640" height="560" role="img" aria-label="Spacetime diagram"></canvas>
+      <div class="key" aria-hidden="true">
+        <span><span class="sw" style="border-color:#1f2328"></span>Earth frame axes</span>
+        <span><span class="sw" style="border-color:#8a6a12;border-top-style:dashed"></span>Moving frame axes</span>
+        <span><span class="sw" style="border-color:#c98a00;border-top-width:2px"></span>Light</span>
+        <span><span class="sw" style="border-color:#b8bcc2;border-top-width:2px"></span>Hyperbolas</span>
+      </div>
+      <p class="note" id="viewNote"></p>
+    </div>
+    <div class="panel">
+      <h2>View</h2>
+      <div class="row">
+        <label for="zoom">Range</label>
+        <select id="zoom">
+          <option value="6">x from −6 to 6</option>
+          <option value="12" selected>x from −12 to 12</option>
+          <option value="20">x from −20 to 20</option>
+        </select>
+        <label for="unit" style="margin-left:8px">Unit</label>
+        <select id="unit">
+          <option value="lmin">lmin</option>
+          <option value="ly">ly</option>
+          <option value="km">km</option>
+          <option value="m">m</option>
+        </select>
+      </div>
+      <div class="checks row">
+        <label><input type="checkbox" id="showGrid" checked> Grid</label>
+        <label><input type="checkbox" id="showCone" checked> Light rays through the origin</label>
+        <label><input type="checkbox" id="showTime"> Timelike hyperbolas, <i class="v">ct</i>² − <i class="v">x</i>² = 1, 4, 9, ...</label>
+        <label><input type="checkbox" id="showSpace"> Spacelike hyperbolas, <i class="v">x</i>² − (<i class="v">ct</i>)² = 1, 4, 9, ...</label>
+        <label><input type="checkbox" id="showEvCurve"> Curve of equal Δ<i class="v">s</i>² through each event</label>
+      </div>
+
+      <h2>Moving frame</h2>
+      <div class="checks row">
+        <label><input type="checkbox" id="showAxes"> Moving frame's <i class="v">ct</i>′ and <i class="v">x</i>′ axes</label>
+        <label><input type="checkbox" id="showTicks" checked> Tick marks on those axes</label>
+        <label><input type="checkbox" id="showPGrid"> Moving frame's grid (lines of equal <i class="v">ct</i>′ and <i class="v">x</i>′)</label>
+      </div>
+      <div class="row">
+        <label for="beta">Speed, <i class="v">v</i>/<i class="v">c</i> <span class="val" id="betaVal"></span></label>
+        <input type="range" id="beta" min="-0.95" max="0.95" step="0.01" value="0.6">
+        <div class="btns">
+          <button type="button" data-beta="0">0</button>
+          <button type="button" data-beta="0.6">0.60</button>
+          <button type="button" data-beta="0.8">0.80</button>
+          <button type="button" data-beta="-0.6">−0.60</button>
+          <button type="button" data-beta="-0.8">−0.80</button>
+        </div>
+      </div>
+      <div class="row" aria-live="polite" id="frameRead"></div>
+
+      <h2>Events</h2>
+      <div class="add">
+        <div><label for="evCt"><i class="v">ct</i></label><input type="number" id="evCt" step="0.5" value="10"></div>
+        <div><label for="evX"><i class="v">x</i></label><input type="number" id="evX" step="0.5" value="6"></div>
+        <div><label for="evName">Name</label><input type="text" id="evName" maxlength="3" value=""></div>
+      </div>
+      <div class="btns">
+        <button type="button" id="addEv">Add event</button>
+        <button type="button" id="clearEv">Clear all</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label for="preset">Load a set</label>
+        <select id="preset">
+          <option value="">Choose...</option>
+          <option value="ship">Ship at 0.60c to a buoy (Meeting 1)</option>
+          <option value="cone">Events P to T (Meeting 1, Part 4)</option>
+          <option value="eight">Clocks reading 8.0 (Meeting 1, Part 3)</option>
+        </select>
+      </div>
+      <p class="note">Clicking the diagram adds an event at the nearest half unit.</p>
+    </div>
+  </div>
+
+  <div class="wide">
+    <h2>Event table</h2>
+    <div aria-live="polite"><table class="ev" id="evTable"></table></div>
+    <p class="note">Δ<i class="v">s</i>² is measured from the origin O: Δ<i class="v">s</i>² = (<i class="v">c</i>Δ<i class="v">t</i>)² − (Δ<i class="v">x</i>)². It is the same in both frames.</p>
+  </div>
+
+  <div class="wide">
+    <h2>The boost as a matrix</h2>
+    <div class="row">
+      <label for="matEv">Event to transform</label>
+      <select id="matEv"></select>
+    </div>
+    <div class="matrix" id="matrix" aria-live="polite"></div>
+    <p class="note">Each row of the matrix gives one equation: the top row gives <i class="v">ct</i>′, the bottom row gives <i class="v">x</i>′.</p>
+  </div>
+</main>
+<footer>Modern physics relativity unit. Both axes use the same unit, so light travels at 45°. Primed coordinates belong to a frame moving at <i class="v">v</i> in the +<i class="v">x</i> direction, with origins together at O.</footer>
+
+<script>
+"use strict";
+/* ---------- Math (exported for testing) ---------- */
+function gammaOf(b) { return 1 / Math.sqrt(1 - b * b); }
+/* Lorentz boost into a frame moving at beta: [ct', x'] = [[g, -g b], [-g b, g]] [ct, x]. */
+function boost(b, ct, x) { const g = gammaOf(b); return [g * ct - g * b * x, -g * b * ct + g * x]; }
+function interval(ct, x) { return ct * ct - x * x; }
+function classify(s2) { const e = 1e-9; return Math.abs(s2) < e ? "lightlike" : s2 > 0 ? "timelike" : "spacelike"; }
+/* Earth-frame point of a moving-frame coordinate pair (inverse boost). */
+function unboost(b, ctp, xp) { const g = gammaOf(b); return [g * ctp + g * b * xp, g * b * ctp + g * xp]; }
+function fmt(v, d = 2) { if (Math.abs(v) < 0.5 * Math.pow(10, -d)) v = 0; const s = v.toFixed(d); return s.replace("-", "−"); }
+
+if (typeof module !== "undefined") { module.exports = { gammaOf, boost, unboost, interval, classify, fmt }; }
+
+/* ---------- Page ---------- */
+if (typeof document !== "undefined") {
+  const $ = (id) => document.getElementById(id);
+  const cv = $("view"), ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
+  let events = [];
+  const NAMES = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+
+  function view() { const R = Number($("zoom").value); return { x0: -R, x1: R, t0: -0.4 * R, t1: 1.35 * R, R }; }
+  function S() { const v = view(); return W / (v.x1 - v.x0); }
+  const X = (x) => (x - view().x0) * S();
+  const Y = (t) => H - (t - view().t0) * S();
+  const toWorld = (px, py) => [view().t0 + (H - py) / S(), view().x0 + px / S()];   /* returns [ct, x] */
+  const beta = () => Number($("beta").value);
+  const unit = () => $("unit").value;
+
+  function line(t1, x1, t2, x2, col, w, dash) {
+    ctx.strokeStyle = col; ctx.lineWidth = w; ctx.setLineDash(dash || []);
+    ctx.beginPath(); ctx.moveTo(X(x1), Y(t1)); ctx.lineTo(X(x2), Y(t2)); ctx.stroke(); ctx.setLineDash([]);
+  }
+  function poly(pts, col, w, dash) {
+    ctx.strokeStyle = col; ctx.lineWidth = w; ctx.setLineDash(dash || []); ctx.beginPath();
+    pts.forEach(([t, x], i) => i ? ctx.lineTo(X(x), Y(t)) : ctx.moveTo(X(x), Y(t))); ctx.stroke(); ctx.setLineDash([]);
+  }
+  function text(s, t, x, col, font, align, dx = 0, dy = 0) {
+    ctx.fillStyle = col; ctx.font = font || "12px system-ui"; ctx.textAlign = align || "left";
+    ctx.fillText(s, X(x) + dx, Y(t) + dy); ctx.textAlign = "left";
+  }
+
+  /* hyperbola with value n2: timelike (ct^2 - x^2 = n2, both branches) or spacelike (x^2 - ct^2 = n2) */
+  function hyper(n2, timelike, col, w, dash) {
+    const v = view(), N = 240;
+    if (timelike) for (const sg of [1, -1]) {
+      const pts = []; for (let i = 0; i <= N; i++) { const x = v.x0 + (v.x1 - v.x0) * i / N; pts.push([sg * Math.sqrt(n2 + x * x), x]); } poly(pts, col, w, dash);
+    } else for (const sg of [1, -1]) {
+      const pts = []; for (let i = 0; i <= N; i++) { const t = v.t0 + (v.t1 - v.t0) * i / N; pts.push([t, sg * Math.sqrt(n2 + t * t)]); } poly(pts, col, w, dash);
+    }
+  }
+
+  function draw() {
+    const v = view(), b = beta(), g = gammaOf(b), R = v.R;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+    const step = R <= 6 ? 1 : R <= 12 ? 1 : 2;
+    if ($("showGrid").checked) {
+      for (let x = Math.ceil(v.x0); x <= v.x1; x++) line(v.t0, x, v.t1, x, x % (2 * step) === 0 ? "#e1e4e8" : "#f0f1f3", 1);
+      for (let t = Math.ceil(v.t0); t <= v.t1; t++) line(t, v.x0, t, v.x1, t % (2 * step) === 0 ? "#e1e4e8" : "#f0f1f3", 1);
+    }
+    const nmax = Math.ceil(Math.hypot(R, v.t1));
+    if ($("showTime").checked) for (let n = 1; n <= nmax; n++) hyper(n * n, true, "#b8bcc2", 1.1);
+    if ($("showSpace").checked) for (let n = 1; n <= nmax; n++) hyper(n * n, false, "#b8bcc2", 1.1, [5, 4]);
+    if ($("showEvCurve").checked) for (const e of events) {
+      const s2 = interval(e.ct, e.x); if (Math.abs(s2) > 1e-9) hyper(Math.abs(s2), s2 > 0, "#6e7781", 1.6, [2, 3]);
+    }
+    /* Earth-frame axes */
+    line(v.t0, 0, v.t1, 0, "#1f2328", 1.8); line(0, v.x0, 0, v.x1, "#1f2328", 1.8);
+    for (let x = Math.ceil(v.x0); x <= v.x1; x++) if (x && x % step === 0) text(String(x).replace("-", "−"), 0, x, "#57606a", "11px system-ui", "center", 0, 14);
+    for (let t = Math.ceil(v.t0); t <= v.t1; t++) if (t && t % step === 0) text(String(t).replace("-", "−"), t, 0, "#57606a", "11px system-ui", "right", -5, 4);
+    ctx.font = "italic 16px 'Times New Roman', serif"; ctx.fillStyle = "#1f2328";
+    ctx.fillText("ct", X(0) + 8, 18); ctx.font = "12px system-ui"; ctx.fillText("(" + unit() + ")", X(0) + 26, 18);
+    ctx.font = "italic 16px 'Times New Roman', serif"; ctx.fillText("x", W - 18, Y(0) - 8);
+    /* light rays */
+    if ($("showCone").checked) {
+      const L = Math.max(R, v.t1) * 1.5;
+      line(-L, -L, L, L, "#c98a00", 2); line(-L, L, L, -L, "#c98a00", 2);
+    }
+    /* moving frame */
+    if ($("showAxes").checked || $("showPGrid").checked) {
+      const big = 4 * R;
+      if ($("showPGrid").checked) for (let n = -Math.ceil(big); n <= big; n++) {
+        if (n === 0) continue;
+        const a = unboost(b, n, -big), c = unboost(b, n, big); line(a[0], a[1], c[0], c[1], "rgba(138,106,18,0.28)", 1);
+        const d = unboost(b, -big, n), e = unboost(b, big, n); line(d[0], d[1], e[0], e[1], "rgba(138,106,18,0.28)", 1);
+      }
+      if ($("showAxes").checked) {
+        let a = unboost(b, -big, 0), c = unboost(b, big, 0); line(a[0], a[1], c[0], c[1], "#8a6a12", 2.4, [10, 6]);
+        a = unboost(b, 0, -big); c = unboost(b, 0, big); line(a[0], a[1], c[0], c[1], "#8a6a12", 2.4, [10, 6]);
+        /* axis labels near the top and right edges */
+        const tl = unboost(b, v.t1 * 0.9 / g, 0), xl = unboost(b, 0, R * 0.78 / g);
+        ctx.font = "italic 16px 'Times New Roman', serif"; ctx.fillStyle = "#8a6a12";
+        ctx.fillText("ct′", X(tl[1]) - 30, Y(tl[0])); ctx.fillText("x′", X(xl[1]) + 4, Y(xl[0]) - 8);
+        if ($("showTicks").checked) for (let n = -Math.ceil(big); n <= big; n++) {
+          if (!n) continue;
+          for (const [p, q, along] of [[n, 0, "t"], [0, n, "x"]]) {
+            const [t, x] = unboost(b, p, q); if (x < v.x0 || x > v.x1 || t < v.t0 || t > v.t1) continue;
+            /* short tick across the axis, along the other primed axis direction */
+            const dir = along === "t" ? unboost(b, 0, 1) : unboost(b, 1, 0), m = Math.hypot(dir[0], dir[1]), k = 0.22 * R / 12;
+            line(t - k * dir[0] / m, x - k * dir[1] / m, t + k * dir[0] / m, x + k * dir[1] / m, "#8a6a12", 2);
+            if (Math.abs(n) % step === 0) text(String(n).replace("-", "−"), t, x, "#8a6a12", "bold 11px system-ui", "left", along === "t" ? 6 : 2, along === "t" ? 4 : -6);
+          }
+        }
+      }
+    }
+    /* events */
+    for (const e of events) {
+      ctx.fillStyle = "#1f2328"; ctx.beginPath(); ctx.arc(X(e.x), Y(e.ct), 5, 0, 2 * Math.PI); ctx.fill();
+      text(e.name, e.ct, e.x, "#1f2328", "bold 14px system-ui", "left", 8, -8);
+    }
+    text("O", 0, 0, "#1f2328", "bold 13px system-ui", "right", -6, -6);
+    describe();
+  }
+
+  function describe() {
+    const b = beta(), parts = ["Spacetime diagram, ct up and x across, " + unit() + "."];
+    if ($("showAxes").checked) parts.push("Moving frame axes for v/c = " + fmt(b) + ".");
+    if (events.length) parts.push("Events: " + events.map((e) => e.name + " at ct " + fmt(e.ct, 1) + ", x " + fmt(e.x, 1)).join("; ") + ".");
+    cv.setAttribute("aria-label", parts.join(" "));
+    $("viewNote").textContent = "Grid squares are 1 " + unit() + " on each side. The origin O is where both frames' clocks read zero.";
+  }
+
+  function readFrame() {
+    const b = beta(), g = gammaOf(b);
+    $("betaVal").textContent = fmt(b);
+    $("frameRead").innerHTML = "γ = " + fmt(g, 3) + "<br>Slope of the <i class='v'>ct</i>′ axis, Δ(<i class='v'>ct</i>)/Δ<i class='v'>x</i> = " +
+      (Math.abs(b) < 1e-9 ? "vertical" : fmt(1 / b)) + "<br>Slope of the <i class='v'>x</i>′ axis = " + fmt(b);
+  }
+
+  function table() {
+    const b = beta(), u = unit();
+    let h = "<tr><th scope='col'>Event</th><th scope='col'><i class='v'>ct</i> (" + u + ")</th><th scope='col'><i class='v'>x</i> (" + u + ")</th>" +
+      "<th scope='col'><i class='v'>ct</i>′</th><th scope='col'><i class='v'>x</i>′</th><th scope='col'>Δ<i class='v'>s</i>² from O</th><th scope='col'>Type</th><th scope='col'><span class='vh'>Remove</span></th></tr>";
+    if (!events.length) h += "<tr><td colspan='8'>No events yet.</td></tr>";
+    events.forEach((e, i) => {
+      const [tp, xp] = boost(b, e.ct, e.x), s2 = interval(e.ct, e.x);
+      h += "<tr><th scope='row'>" + e.name + "</th><td>" + fmt(e.ct) + "</td><td>" + fmt(e.x) + "</td><td>" + fmt(tp) + "</td><td>" + fmt(xp) +
+        "</td><td>" + fmt(s2) + "</td><td>" + classify(s2) + "</td><td><button type='button' data-rm='" + i + "' aria-label='Remove event " + e.name + "'>×</button></td></tr>";
+    });
+    $("evTable").innerHTML = h;
+    $("evTable").querySelectorAll("[data-rm]").forEach((bt) => bt.addEventListener("click", () => { events.splice(Number(bt.dataset.rm), 1); update(); }));
+    const sel = $("matEv"), keep = sel.value;
+    sel.innerHTML = events.length ? events.map((e, i) => "<option value='" + i + "'>" + e.name + "</option>").join("") : "<option value=''>No events yet</option>";
+    if (keep !== "" && Number(keep) < events.length) sel.value = keep;
+  }
+
+  function matrix() {
+    const b = beta(), g = gammaOf(b), i = $("matEv").value;
+    const cell = (s) => "<span>" + s + "</span>";
+    const M = "<span class='mat c2'>" + [fmt(g, 3), fmt(-g * b, 3), fmt(-g * b, 3), fmt(g, 3)].map(cell).join("") + "</span>";
+    if (i === "" || !events[Number(i)]) { $("matrix").innerHTML = M + "<span>Add an event to see it transformed.</span>"; return; }
+    const e = events[Number(i)], [tp, xp] = boost(b, e.ct, e.x);
+    const col = (a, c) => "<span class='mat c1'>" + cell(a) + cell(c) + "</span>";
+    $("matrix").innerHTML = col("<i class='v'>ct</i>′", "<i class='v'>x</i>′") + "<span>=</span>" + M + col(fmt(e.ct), fmt(e.x)) + "<span>=</span>" + col(fmt(tp), fmt(xp)) +
+      "<div style='flex-basis:100%;font-size:0.95rem;color:#57606a'>Top row: " + fmt(g, 3) + "(" + fmt(e.ct) + ") + (" + fmt(-g * b, 3) + ")(" + fmt(e.x) + ") = " + fmt(tp) +
+      ". Bottom row: (" + fmt(-g * b, 3) + ")(" + fmt(e.ct) + ") + " + fmt(g, 3) + "(" + fmt(e.x) + ") = " + fmt(xp) + ".</div>";
+  }
+
+  function update() { readFrame(); table(); matrix(); draw(); }
+
+  function nextName() { for (const c of NAMES) if (!events.some((e) => e.name === c)) return c; return "?"; }
+  function addEvent(ct, x, name) { events.push({ ct, x, name: (name || "").trim() || nextName() }); update(); }
+
+  $("addEv").addEventListener("click", () => {
+    const ct = Number($("evCt").value), x = Number($("evX").value);
+    if (!isFinite(ct) || !isFinite(x)) return;
+    addEvent(ct, x, $("evName").value); $("evName").value = "";
+  });
+  $("clearEv").addEventListener("click", () => { events = []; update(); });
+  cv.addEventListener("pointerdown", (ev) => {
+    const r = cv.getBoundingClientRect(), px = (ev.clientX - r.left) * W / r.width, py = (ev.clientY - r.top) * H / r.height;
+    const [ct, x] = toWorld(px, py);
+    addEvent(Math.round(ct * 2) / 2, Math.round(x * 2) / 2, "");
+  });
+  const PRESETS = {
+    ship: { beta: 0.6, ev: [[10, 6, "B"], [6, 6, "F"]], on: ["showCone"] },
+    cone: { beta: 0.6, ev: [[6, 2, "P"], [3, 3, "Q"], [2, 5, "R"], [-4, 1, "S"], [-2, -5, "T"]], on: ["showCone"] },
+    eight: { beta: 0.6, ev: [[8, 0, "A"], [10, 6, "B"], [10, -6, "C"], [40 / 3, 32 / 3, "D"], [40 / 3, -32 / 3, "E"], [17, 15, "F"], [17, -15, "G"]], on: ["showCone", "showEvCurve"], zoom: "20" },
+  };
+  $("preset").addEventListener("input", () => {
+    const p = PRESETS[$("preset").value]; if (!p) return;
+    events = p.ev.map(([ct, x, name]) => ({ ct, x, name }));
+    $("beta").value = p.beta; p.on.forEach((id) => { $(id).checked = true; });
+    if (p.zoom) $("zoom").value = p.zoom;
+    $("preset").value = ""; update();
+  });
+  document.querySelectorAll("[data-beta]").forEach((bt) => bt.addEventListener("click", () => { $("beta").value = bt.dataset.beta; update(); }));
+  document.querySelectorAll("input[type=checkbox], input[type=range], select:not(#preset)").forEach((el) => el.addEventListener("input", update));
+  update();
+}
+</script>
+</body>
+</html>
