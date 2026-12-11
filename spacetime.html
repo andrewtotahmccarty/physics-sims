@@ -133,6 +133,7 @@
           <option value="ship">Ship at 0.60c to a buoy (Meeting 1)</option>
           <option value="cone">Events P to T (Meeting 1, Part 4)</option>
           <option value="eight">Clocks reading 8.0 (Meeting 1, Part 3)</option>
+          <option value="muon">Muon at 0.995c (Homework 1, Problem 4)</option>
         </select>
       </div>
       <p class="note">Clicking the diagram adds an event at the nearest half unit.</p>
@@ -380,9 +381,10 @@ if (typeof document !== "undefined") {
       "<th scope='col'>Slope <i class='v'>c</i>/<i class='v'>v</i></th><th scope='col'><i class='v'>x</i> at <i class='v'>ct</i> = " + fmt(at, 1) + " (" + u + ")</th><th scope='col'><span class='vh'>Remove</span></th></tr>";
     if (!worldlines.length) h += "<tr><td colspan='6'>No worldlines yet.</td></tr>";
     worldlines.forEach((w, i) => {
-      const slope = Math.abs(w.b) < 1e-9 ? "vertical" : fmt(1 / w.b);
+      const d = Math.abs(Math.round(w.b * 1000) - 10 * Math.round(w.b * 100)) > 0 ? 3 : 2;  // show 0.995, not 0.99
+      const slope = Math.abs(w.b) < 1e-9 ? "vertical" : fmt(1 / w.b, d);
       const xa = isFinite(at) && at >= w.ct0 ? fmt(w.x0 + w.b * (at - w.ct0)) : "before it starts";
-      h += "<tr><th scope='row'>" + w.name + "</th><td>(" + fmt(w.ct0, 1) + ", " + fmt(w.x0, 1) + ")</td><td>" + fmt(w.b) + "</td><td>" + slope +
+      h += "<tr><th scope='row'>" + w.name + "</th><td>(" + fmt(w.ct0, 1) + ", " + fmt(w.x0, 1) + ")</td><td>" + fmt(w.b, d) + "</td><td>" + slope +
         "</td><td>" + xa + "</td><td><button type='button' data-wrm='" + i + "' aria-label='Remove worldline " + w.name + "'>×</button></td></tr>";
     });
     $("wlTable").innerHTML = h;
@@ -416,12 +418,17 @@ if (typeof document !== "undefined") {
     ship: { beta: 0.6, ev: [[10, 6, "B"], [6, 6, "F"]], on: ["showCone"] },
     cone: { beta: 0.6, ev: [[6, 2, "P"], [3, 3, "Q"], [2, 5, "R"], [-4, 1, "S"], [-2, -5, "T"]], on: ["showCone"] },
     eight: { beta: 0.6, ev: [[8, 0, "A"], [10, 6, "B"], [10, -6, "C"], [40 / 3, 32 / 3, "D"], [40 / 3, -32 / 3, "E"], [17, 15, "F"], [17, -15, "G"]], on: ["showCone", "showEvCurve"], zoom: "20" },
+    muon: { beta: 0, ev: [[15 / 0.995, 15, "G"]], on: ["showCone", "showEvCurve"], off: ["showAxes", "showPGrid", "showTime", "showSpace"],
+            zoom: "20", unit: "km", wl: [[0, 0, 0.995]] },
   };
   $("preset").addEventListener("input", () => {
     const p = PRESETS[$("preset").value]; if (!p) return;
     events = p.ev.map(([ct, x, name]) => ({ ct, x, name }));
     $("beta").value = p.beta; p.on.forEach((id) => { $(id).checked = true; });
+    (p.off || []).forEach((id) => { $(id).checked = false; });
     if (p.zoom) $("zoom").value = p.zoom;
+    $("unit").value = p.unit || "lmin";
+    worldlines = (p.wl || []).map(([ct0, x0, b], i) => ({ ct0, x0, b, name: "W" + (i + 1) }));
     $("preset").value = ""; update();
   });
   document.querySelectorAll("[data-beta]").forEach((bt) => bt.addEventListener("click", () => { $("beta").value = bt.dataset.beta; update(); }));
