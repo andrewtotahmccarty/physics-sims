@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Celestial Sphere and Horizon View</title>
+<style>
+:root { --bg:#fbfaf7; --fg:#1c1c22; --soft:#555; --line:#1c1c22; --panel:#fff; --btn:#efede6; --btnon:#1c1c22; --btnontext:#fbfaf7; --accent:#7a5c0e; }
+body.night { --bg:#000; --fg:#d0453a; --soft:#9a3028; --line:#d0453a; --panel:#0a0000; --btn:#1a0302; --btnon:#8a2018; --btnontext:#000; --accent:#d0453a; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font-family:Arial, Helvetica, sans-serif; font-size:15px; }
+header { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px; flex-wrap:wrap; }
+h1 { font-size:18px; margin:0; }
+.where { font-size:14px; color:var(--soft); }
+.bar { display:flex; flex-wrap:wrap; gap:6px; padding:4px 12px; align-items:center; }
+button, select { font:inherit; font-size:14px; padding:7px 10px; border-radius:8px; border:1px solid var(--soft); background:var(--btn); color:var(--fg); cursor:pointer; min-height:36px; }
+button[aria-pressed="true"] { background:var(--btnon); color:var(--btnontext); border-color:var(--btnon); }
+.group { display:flex; gap:4px; align-items:center; flex-wrap:wrap; }
+.label { font-size:13px; color:var(--soft); margin-right:2px; }
+.views { display:flex; flex-wrap:wrap; gap:10px; padding:6px 12px; }
+.view { flex:1 1 420px; min-width:280px; background:var(--panel); border:1px solid var(--soft); border-radius:10px; padding:6px; }
+.view h2 { font-size:14px; margin:2px 4px 4px; font-weight:bold; }
+canvas { width:100%; display:block; touch-action:none; }
+#info { margin:4px 12px; padding:8px 10px; border:1px solid var(--soft); border-radius:8px; min-height:38px; background:var(--panel); }
+input[type=range] { flex:1 1 200px; accent-color:var(--accent); min-width:160px; }
+.clock { font-weight:bold; min-width:150px; }
+.hidden { display:none !important; }
+details { margin:6px 12px 16px; }
+summary { cursor:pointer; font-weight:bold; }
+.note { font-size:13px; color:var(--soft); padding:0 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Celestial Sphere and Horizon View</h1>
+  <span class="where" id="where">Hayward, CA (latitude 38° N)</span>
+  <button id="night" aria-pressed="false" title="Red on black, for the planetarium">Night mode</button>
+</header>
+
+<div class="bar">
+  <button id="play" aria-pressed="false">Play</button>
+  <button id="back" aria-label="Back one hour">−1 h</button>
+  <button id="fwd" aria-label="Forward one hour">+1 h</button>
+  <input type="range" id="time" min="0" max="24" step="0.05" value="6" aria-label="Time of day">
+  <span class="clock" id="clock" aria-live="polite">6:00 pm</span>
+  <select id="speed" aria-label="Playback speed">
+    <option value="0.25">1 hour every 4 s</option>
+    <option value="1" selected>1 hour per second</option>
+    <option value="3">3 hours per second</option>
+  </select>
+</div>
+
+<div class="bar">
+  <span class="group"><span class="label">Show:</span>
+    <button data-t="altaz" aria-pressed="false">Alt-az grid</button>
+    <button data-t="radec" aria-pressed="false">RA/Dec grid</button>
+    <button data-t="equator" aria-pressed="false">Celestial equator</button>
+    <button data-t="meridian" aria-pressed="false">Meridian</button>
+    <button data-t="poles" aria-pressed="false">NCP and SCP</button>
+    <button data-t="trails" aria-pressed="false">Star trails</button>
+    <button data-t="sun" aria-pressed="false">Equinox Sun</button>
+    <button data-t="more" aria-pressed="false">More stars</button>
+  </span>
+</div>
+
+<div class="bar hidden" id="placebar">
+  <span class="group"><span class="label">Location:</span>
+    <select id="place" aria-label="Location"></select>
+    <input type="range" id="lat" min="-90" max="90" step="0.5" value="37.7" aria-label="Latitude">
+    <span id="latout">38° N</span>
+  </span>
+</div>
+
+<div class="views">
+  <div class="view">
+    <h2>Horizon view</h2>
+    <div class="group" style="margin:0 4px 6px">
+      <span class="label">Facing:</span>
+      <button data-face="0" aria-pressed="true">N</button>
+      <button data-face="90" aria-pressed="false">E</button>
+      <button data-face="180" aria-pressed="false">S</button>
+      <button data-face="270" aria-pressed="false">W</button>
+    </div>
+    <canvas id="dome" aria-label="Horizon view: the sky above the horizon facing one direction, like the paper dome sheets."></canvas>
+  </div>
+  <div class="view">
+    <h2>Celestial sphere (drag to turn it)</h2>
+    <canvas id="sphere" aria-label="Celestial sphere seen from outside, with the observer at the center on the horizon plane. Drag to rotate."></canvas>
+  </div>
+</div>
+
+<div id="info" aria-live="polite">Tap a star in either view to see its coordinates.</div>
+<p class="note" id="datenote">Date: February 2, 2027. Times are Pacific Standard Time.</p>
+
+<details>
+<summary>How to use</summary>
+<ul>
+<li>Play runs the sky through a full day. The slider picks a time from noon to noon the next day.</li>
+<li>Horizon view: the sky as you see it facing N, E, S or W, the same shape as the paper dome sheets. The zenith is the top point.</li>
+<li>Celestial sphere: the observer stands at the center on the horizon plane. Drag to turn it, or use the arrow keys after tapping it.</li>
+<li>Tap a star to see its altitude and azimuth and its RA and Dec. Watch which numbers change as time runs. With NCP and SCP or Celestial equator on, tap a pole or the diamond (the equator's highest point) to see its altitude.</li>
+<li>Star trails draw each star's path from the moment you turn them on.</li>
+<li>Equinox Sun switches the date to March 20, the spring equinox. The Sun's path is different at other times of year.</li>
+</ul>
+</details>
+
+<script>
+"use strict";
+const D2R = Math.PI / 180, R2D = 180 / Math.PI;
+
+// Stars: name, RA (hours), Dec (degrees), magnitude, group ("m1" = Meeting 1 stars)
+const STARS = [
+  ["Polaris", 2.53, 89.26, 2.0, "m1"], ["Dubhe", 11.06, 61.75, 1.8, "m1"], ["Schedar", 0.675, 56.54, 2.2, "m1"],
+  ["Procyon", 7.66, 5.22, 0.4, "m1"], ["Regulus", 10.14, 11.97, 1.4, "m1"], ["Sirius", 6.75, -16.72, -1.5, "m1"],
+  ["Rigel", 5.24, -8.20, 0.1, "m1"], ["Hamal", 2.12, 23.46, 2.0, "m1"], ["Markab", 23.08, 15.21, 2.5, "m1"],
+  ["Betelgeuse", 5.92, 7.41, 0.5, "more"], ["Aldebaran", 4.60, 16.51, 0.9, "more"], ["Capella", 5.28, 46.0, 0.1, "more"],
+  ["Vega", 18.62, 38.78, 0.0, "more"], ["Arcturus", 14.26, 19.18, -0.1, "more"], ["Deneb", 20.69, 45.28, 1.3, "more"],
+  ["Antares", 16.49, -26.43, 1.0, "more"], ["Canopus", 6.40, -52.70, -0.7, "more"], ["Acrux", 12.44, -63.10, 0.8, "more"],
+  ["Alpha Centauri", 14.66, -60.84, -0.3, "more"]
+];
+// Locations: name, latitude, longitude (west negative), UTC offset in winter (hours)
+const PLACES = [
+  ["Hayward, CA, USA", 37.7, -122.08, -8], ["North Pole", 90, 0, 0], ["Reykjavík, Iceland", 64.1, -21.9, 0],
+  ["London, UK", 51.5, -0.1, 0], ["Seoul, South Korea", 37.6, 127.0, 9], ["Cairo, Egypt", 30.0, 31.2, 2],
+  ["Mexico City, Mexico", 19.4, -99.1, -6], ["Manila, Philippines", 14.6, 121.0, 8], ["Nairobi, Kenya", -1.3, 36.8, 3],
+  ["São Paulo, Brazil", -23.5, -46.6, -3], ["Sydney, Australia", -33.9, 151.2, 10], ["Auckland, New Zealand", -36.8, 174.8, 12], ["Ushuaia, Argentina", -54.8, -68.3, -3],
+  ["McMurdo Station, Antarctica", -77.8, 166.7, 12]
+];
+
+const S = {
+  lat: 37.7, lon: -122.08, utc: -8, place: 0,
+  t: 6,            // hours after noon (0..24)
+  playing: false, speed: 1, facing: 0,
+  show: { altaz: false, radec: false, equator: false, meridian: false, poles: false, trails: false, sun: false, more: false },
+  trailStart: 6, yaw: 35 * D2R, pitch: 22 * D2R, night: false, selected: null
+};
+
+// ---------- astronomy ----------
+function daysJ2000(y, m, d, hUT) { return (Date.UTC(y, m - 1, d, 0, 0, 0) - Date.UTC(2000, 0, 1, 12, 0, 0)) / 864e5 + hUT / 24; }
+function lst(t) {             // t = hours after noon on the chosen date, local clock
+  const sun = S.show.sun;
+  const date = sun ? [2027, 3, 20] : [2027, 2, 2];
+  let utc = S.utc;
+  if (sun && S.place === 0) utc = -7;   // daylight time in March in Hayward
+  const hLocal = 12 + t, hUT = hLocal - utc;
+  const D = daysJ2000(date[0], date[1], date[2], hUT);
+  const g = 18.697374558 + 24.06570982441908 * D;
+  return (((g + S.lon / 15) % 24) + 24) % 24;
+}
+function altaz(ra, dec, L) {
+  const ha = (L - ra) * 15 * D2R, d = dec * D2R, f = S.lat * D2R;
+  const sa = Math.sin(f) * Math.sin(d) + Math.cos(f) * Math.cos(d) * Math.cos(ha);
+  const alt = Math.asin(Math.max(-1, Math.min(1, sa)));
+  let az = Math.atan2(-Math.cos(d) * Math.sin(ha), Math.sin(d) * Math.cos(f) - Math.cos(d) * Math.cos(ha) * Math.sin(f));
+  return [alt * R2D, ((az * R2D) % 360 + 360) % 360];
+}
+function hadecAltaz(haDeg, dec) { return altaz(0, dec, haDeg / 15); }
+function enu(alt, az) { const a = alt * D2R, z = az * D2R; return [Math.cos(a) * Math.sin(z), Math.cos(a) * Math.cos(z), Math.sin(a)]; }
+function sunRA() { return 0.0; }        // equinox: RA 0 h, Dec 0
+
+// ---------- colors ----------
+function C() {
+  return S.night ? {
+    bg: "#000", ground: "#1c0503", line: "#d0453a", faint: "#4a1410", mid: "#7a241c", star: "#e0553f", text: "#d0453a",
+    radec: "#b8382e", eq: "#e86a55", sun: "#ff7a5a", trail: "#a8342a", obs: "#d0453a", back: "#3a100c"
+  } : {
+    bg: "#ffffff", ground: "#e6e6e6", line: "#1c1c22", faint: "#d4d4d4", mid: "#8a8a8a", star: "#1c1c22", text: "#1c1c22",
+    radec: "#1f4e9e", eq: "#0b3a85", sun: "#b8860b", trail: "#555", obs: "#1c1c22", back: "#cfcfcf"
+  };
+}
+
+// ---------- canvas helpers ----------
+function fit(cv, aspect) {
+  const w = cv.clientWidth, h = Math.round(w * aspect), r = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(w * r) || cv.height !== Math.round(h * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); cv.style.height = h + "px"; }
+  const ctx = cv.getContext("2d"); ctx.setTransform(r, 0, 0, r, 0, 0); return [ctx, w, h];
+}
+function polyline(ctx, pts) { ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.stroke(); }
+const hits = [];
+
+// ---------- horizon dome view ----------
+function domeGeom(w, h) { const yh = h - 40; const R = Math.min(w * 0.46, yh - 22); return { cx: w / 2, yh, R }; }
+function domeXY(alt, az, G) {
+  const p = enu(alt, az), F = S.facing * D2R;
+  const c = [Math.sin(F), Math.cos(F), 0], r = [Math.cos(F), -Math.sin(F), 0];
+  const pc = p[0] * c[0] + p[1] * c[1];
+  const k = 1 / (1 + Math.max(pc, -0.999));
+  return [G.cx + G.R * (p[0] * r[0] + p[1] * r[1]) * k, G.yh - G.R * p[2] * k, pc];
+}
+function domeRuns(pts, G) {     // pts = [[alt, az], ...] -> screen runs, cut where hidden
+  const runs = []; let cur = [];
+  for (const [alt, az] of pts) {
+    const [x, y, pc] = domeXY(alt, az, G);
+    if (alt >= -0.3 && pc > -0.3) cur.push([x, y]); else if (cur.length) { runs.push(cur); cur = []; }
+  }
+  if (cur.length) runs.push(cur);
+  return runs;
+}
+function drawDome() {
+  const cv = document.getElementById("dome"), [ctx, w, h] = fit(cv, 0.62), col = C(), G = domeGeom(w, h), L = lst(S.t);
+  ctx.fillStyle = col.bg; ctx.fillRect(0, 0, w, h);
+  ctx.save(); ctx.beginPath(); ctx.arc(G.cx, G.yh, G.R, Math.PI, 2 * Math.PI); ctx.closePath(); ctx.clip();
+  const draw = (pts, style, width, dash) => { ctx.strokeStyle = style; ctx.lineWidth = width; ctx.setLineDash(dash || []); domeRuns(pts, G).forEach(r => polyline(ctx, r)); ctx.setLineDash([]); };
+  if (S.show.altaz) {
+    for (let a = 10; a < 90; a += 10) { const pts = []; for (let d = -100; d <= 100; d += 1) pts.push([a, S.facing + d]); draw(pts, a % 30 ? col.faint : col.mid, a % 30 ? 0.8 : 1.3); }
+    for (let k = -90; k <= 90; k += 15) { const pts = []; for (let a = 0; a <= 90; a += 1) pts.push([a, S.facing + k]); draw(pts, (S.facing + k) % 45 ? col.faint : col.mid, (S.facing + k) % 45 ? 0.8 : 1.3); }
+  }
+  if (S.show.radec) {
+    for (let dec = -75; dec <= 75; dec += 15) { if (dec === 0 && S.show.equator) continue; const pts = []; for (let ha = -180; ha <= 180; ha += 1) pts.push(hadecAltaz(ha, dec)); draw(pts, col.radec, dec === 0 ? 2.2 : 1.1); }
+    for (let hh = 0; hh < 24; hh += 2) { const pts = []; const ha = (L - hh) * 15; for (let d = -90; d <= 90; d += 1) pts.push(hadecAltaz(ha, d)); draw(pts, col.radec, 1.1, [6, 4]); }
+  }
+  if (S.show.equator) { const pts = []; for (let ha = -180; ha <= 180; ha += 1) pts.push(hadecAltaz(ha, 0)); draw(pts, col.eq, 3); }
+  if (S.show.meridian) { const pts = []; for (let a = 0; a <= 180; a += 1) pts.push(a <= 90 ? [a, 180] : [180 - a, 0]); draw(pts, col.line, 2.2, [2, 4]); }
+  if (S.show.trails) drawTrails(ctx, (alt, az) => domeXY(alt, az, G), true, G);
+  ctx.restore();
+  // frame and ground
+  ctx.strokeStyle = col.line; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(G.cx, G.yh, G.R, Math.PI, 2 * Math.PI); ctx.stroke();
+  ctx.fillStyle = col.ground; ctx.fillRect(0, G.yh, w, h - G.yh);
+  ctx.strokeStyle = col.line; ctx.lineWidth = 2.5; polyline(ctx, [[0, G.yh], [w, G.yh]]);
+  ctx.fillStyle = col.text; ctx.textAlign = "center"; ctx.font = "bold 15px Arial";
+  const names = { 0: "N", 45: "NE", 90: "E", 135: "SE", 180: "S", 225: "SW", 270: "W", 315: "NW" };
+  for (let k = -90; k <= 90; k += 45) { const az = ((S.facing + k) % 360 + 360) % 360; const [x] = domeXY(0, az, G); ctx.font = (az % 90 ? "13px" : "bold 17px") + " Arial"; ctx.fillText(names[az], Math.min(Math.max(x, 12), w - 12), G.yh + 24); }
+  const [zx, zy] = domeXY(90, S.facing, G); ctx.font = "12px Arial"; ctx.fillText("zenith", zx, zy - 6);
+  // poles
+  if (S.show.poles) { for (const [dec, nm] of [[90, "NCP"], [-90, "SCP"]]) { const [alt, az] = hadecAltaz(0, dec); if (alt < 0) continue; const [x, y, pc] = domeXY(alt, az, G); if (pc < -0.05) continue; ctx.fillStyle = col.line; ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fill(); ctx.textAlign = "left"; ctx.font = "bold 13px Arial"; ctx.fillText(nm, x + 7, y + 14); hits.push({ cv: "dome", x, y, id: nm }); } }
+  if (S.show.equator) { const [alt, az] = eqTop(); if (alt > 0.2) { const [x, y, pc] = domeXY(alt, az, G); if (pc > -0.05 && inDome(x, y, G)) { eqMark(ctx, x, y, col); hits.push({ cv: "dome", x, y, id: "eqtop" }); } } }
+  // sun and stars
+  if (S.show.sun) { const [alt, az] = altaz(sunRA(), 0, L); if (alt > -0.5) { const [x, y, pc] = domeXY(alt, az, G); if (pc > -0.3 && inDome(x, y, G)) { sunMark(ctx, x, y, col); label(ctx, "Sun (equinox)", x, y, col); hits.push({ cv: "dome", x, y, id: "sun" }); } } }
+  starList().forEach(s => {
+    const [alt, az] = altaz(s[1], s[2], L); if (alt < 0) return;
+    const [x, y, pc] = domeXY(alt, az, G); if (pc < -0.3 || !inDome(x, y, G)) return;
+    starMark(ctx, x, y, s[3], col, s[0] === S.selected); label(ctx, s[0], x, y, col); hits.push({ cv: "dome", x, y, id: s[0] });
+  });
+}
+function inDome(x, y, G) { return y <= G.yh + 0.5 && Math.hypot(x - G.cx, y - G.yh) <= G.R + 0.5; }
+
+// ---------- celestial sphere view ----------
+function sphProj(p, G) {        // p = ENU unit vector (times radius 1)
+  const cy_ = Math.cos(S.yaw), sy = Math.sin(S.yaw), cp = Math.cos(S.pitch), sp = Math.sin(S.pitch);
+  const x1 = p[0] * cy_ - p[1] * sy, y1 = p[0] * sy + p[1] * cy_, z1 = p[2];
+  const y2 = y1 * cp - z1 * sp, z2 = y1 * sp + z1 * cp;
+  return [G.cx + G.R * x1, G.cy - G.R * z2, y2];   // depth: positive = far side
+}
+function drawSphere() {
+  const cv = document.getElementById("sphere"), [ctx, w, h] = fit(cv, 0.86), col = C(), L = lst(S.t);
+  const G = { cx: w / 2, cy: h / 2 + 4, R: Math.min(w, h) * 0.40 };
+  ctx.fillStyle = col.bg; ctx.fillRect(0, 0, w, h);
+  // horizon plane (filled disk, drawn as a projected circle)
+  const hz = []; for (let a = 0; a <= 360; a += 3) hz.push(sphProj(enu(0, a), G));
+  ctx.fillStyle = S.night ? "rgba(90,20,15,0.35)" : "rgba(120,120,120,0.18)";
+  ctx.beginPath(); hz.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); ctx.fill();
+  // sphere outline
+  ctx.strokeStyle = col.mid; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(G.cx, G.cy, G.R, 0, 7); ctx.stroke();
+  // 3D polyline with front/back styling
+  const curve = (pts3, style, width, dash, below) => {
+    const P = pts3.map(p => sphProj(p, G));
+    for (let i = 1; i < P.length; i++) {
+      const back = (P[i][2] + P[i - 1][2]) / 2 > 0, low = below && (pts3[i][2] + pts3[i - 1][2]) / 2 < 0;
+      ctx.strokeStyle = back || low ? col.back : style; ctx.lineWidth = back ? Math.max(0.7, width * 0.6) : width;
+      ctx.setLineDash(back ? [3, 4] : (dash || []));
+      ctx.beginPath(); ctx.moveTo(P[i - 1][0], P[i - 1][1]); ctx.lineTo(P[i][0], P[i][1]); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  };
+  const altazPts = (list) => list.map(([a, z]) => enu(a, z));
+  // horizon circle
+  { const pts = []; for (let a = 0; a <= 360; a += 3) pts.push([0, a]); curve(altazPts(pts), col.line, 2.2); }
+  if (S.show.altaz) {
+    for (const a of [30, 60]) { const pts = []; for (let z = 0; z <= 360; z += 4) pts.push([a, z]); curve(altazPts(pts), col.mid, 1); }
+    for (let z = 0; z < 360; z += 45) { const pts = []; for (let a = 0; a <= 90; a += 3) pts.push([a, z]); curve(altazPts(pts), col.mid, 1); }
+  }
+  if (S.show.radec) {
+    for (let dec = -75; dec <= 75; dec += 15) { if (dec === 0 && S.show.equator) continue; const pts = []; for (let ha = 0; ha <= 360; ha += 4) pts.push(hadecAltaz(ha, dec)); curve(altazPts(pts), col.radec, dec === 0 ? 2 : 1, null, true); }
+    for (let hh = 0; hh < 24; hh += 2) { const pts = []; const ha = (L - hh) * 15; for (let d = -90; d <= 90; d += 3) pts.push(hadecAltaz(ha, d)); curve(altazPts(pts), col.radec, 1, [5, 4], true); }
+  }
+  if (S.show.equator) { const pts = []; for (let ha = 0; ha <= 360; ha += 3) pts.push(hadecAltaz(ha, 0)); curve(altazPts(pts), col.eq, 3, null, true); }
+  if (S.show.equator) { const [alt, az] = eqTop(); const q = sphProj(enu(alt, az), G); eqMark(ctx, q[0], q[1], col); hits.push({ cv: "sphere", x: q[0], y: q[1], id: "eqtop" }); }
+  if (S.show.meridian) { const pts = []; for (let a = -90; a <= 270; a += 3) pts.push(a <= 90 ? [a, 180] : [180 - a, 0]); curve(altazPts(pts), col.line, 2, [2, 4], true); }
+  if (S.show.poles) {
+    const n = enu(...hadecAltaz(0, 90)), s = n.map(v => -v);
+    curve([s.map(v => v * 1.15), n.map(v => v * 1.15)], col.line, 1.6, [8, 5]);
+    for (const [p, nm] of [[n, "NCP"], [s, "SCP"]]) { const q = sphProj(p, G); ctx.fillStyle = col.line; ctx.beginPath(); ctx.arc(q[0], q[1], 4, 0, 7); ctx.fill(); ctx.font = "bold 13px Arial"; ctx.textAlign = "left"; ctx.fillText(nm, q[0] + 7, q[1] - 6); hits.push({ cv: "sphere", x: q[0], y: q[1], id: nm }); }
+  }
+  // direction labels on the horizon
+  ctx.font = "bold 15px Arial"; ctx.textAlign = "center"; ctx.fillStyle = col.text;
+  for (const [az, nm] of [[0, "N"], [90, "E"], [180, "S"], [270, "W"]]) { const q = sphProj(enu(0, az).map(v => v * 1.12), G); ctx.globalAlpha = q[2] > 0 ? 0.5 : 1; ctx.fillText(nm, q[0], q[1] + 5); }
+  ctx.globalAlpha = 1;
+  { const q = sphProj([0, 0, 1.08], G); ctx.font = "12px Arial"; ctx.fillText("zenith", q[0], q[1] - 4); }
+  if (S.show.trails) drawTrails(ctx, (alt, az) => sphProj(enu(alt, az), G), false, G);
+  // observer at the center
+  observer(ctx, G, col);
+  // stars, far side dimmer, below horizon dimmer still
+  const items = starList().map(s => ({ s, aa: altaz(s[1], s[2], L) }));
+  if (S.show.sun) items.push({ s: ["Sun (equinox)", sunRA(), 0, -3], aa: altaz(sunRA(), 0, L), sun: true });
+  items.map(o => ({ ...o, q: sphProj(enu(o.aa[0], o.aa[1]), G) })).sort((a, b) => b.q[2] - a.q[2]).forEach(o => {
+    const dim = o.q[2] > 0 || o.aa[0] < 0;
+    ctx.globalAlpha = dim ? 0.35 : 1;
+    if (o.sun) sunMark(ctx, o.q[0], o.q[1], col); else starMark(ctx, o.q[0], o.q[1], o.s[3], col, o.s[0] === S.selected);
+    if (!dim || o.s[0] === S.selected) label(ctx, o.s[0], o.q[0], o.q[1], col);
+    ctx.globalAlpha = 1;
+    hits.push({ cv: "sphere", x: o.q[0], y: o.q[1], id: o.sun ? "sun" : o.s[0], depth: o.q[2] });
+  });
+}
+function observer(ctx, G, col) {
+  const c = sphProj([0, 0, 0], G), top = sphProj([0, 0, 0.16], G);
+  ctx.strokeStyle = col.obs; ctx.fillStyle = col.obs; ctx.lineWidth = 2;
+  polyline(ctx, [[c[0], c[1]], [top[0], top[1] + 7]]);
+  ctx.beginPath(); ctx.arc(top[0], top[1] + 2, 4, 0, 7); ctx.fill();
+  polyline(ctx, [[c[0] - 5, c[1]], [c[0], c[1] - (c[1] - top[1]) * 0.35], [c[0] + 5, c[1]]]);
+}
+
+// ---------- shared drawing ----------
+function eqTop() { return hadecAltaz(0, 0); }          // where the celestial equator crosses the meridian above the horizon
+function eqMark(ctx, x, y, col) { ctx.strokeStyle = col.eq; ctx.fillStyle = col.bg; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x, y - 7); ctx.lineTo(x + 7, y); ctx.lineTo(x, y + 7); ctx.lineTo(x - 7, y); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+function starList() { return STARS.filter(s => s[4] === "m1" || S.show.more); }
+function starMark(ctx, x, y, mag, col, sel) {
+  const r = Math.max(2.2, 5 - mag * 1.1);
+  ctx.fillStyle = col.star; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  if (sel) { ctx.strokeStyle = col.line; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r + 5, 0, 7); ctx.stroke(); }
+}
+function sunMark(ctx, x, y, col) {
+  ctx.fillStyle = col.sun; ctx.beginPath(); ctx.arc(x, y, 8, 0, 7); ctx.fill();
+  ctx.strokeStyle = col.sun; ctx.lineWidth = 2; for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; polyline(ctx, [[x + 11 * Math.cos(a), y + 11 * Math.sin(a)], [x + 15 * Math.cos(a), y + 15 * Math.sin(a)]]); }
+}
+function label(ctx, txt, x, y, col) { ctx.fillStyle = col.text; ctx.font = "12px Arial"; ctx.textAlign = "left"; ctx.fillText(txt, x + 8, y - 6); }
+function drawTrails(ctx, proj, dome, G) {
+  const col = C(); const t0 = Math.min(S.trailStart, S.t);
+  const objs = starList().map(s => [s[1], s[2]]); if (S.show.sun) objs.push([sunRA(), 0]);
+  ctx.strokeStyle = col.trail; ctx.lineWidth = 1.6;
+  for (const [ra, dec] of objs) {
+    const pts = []; for (let t = t0; t <= S.t + 1e-9; t += 0.05) pts.push(altaz(ra, dec, lst(t)));
+    if (dome) { domeRuns(pts, G).forEach(r => polyline(ctx, r)); }
+    else { let run = []; for (const [a, z] of pts) { const q = proj(a, z); if (a >= 0) run.push(q); else { if (run.length > 1) polyline(ctx, run); run = []; } } if (run.length > 1) polyline(ctx, run); }
+  }
+}
+
+// ---------- info ----------
+function fmtClock(t) {
+  const h = (12 + t) % 24, hh = Math.floor(h + 1e-9), mm = Math.round((h - hh) * 60) % 60, hrs = mm === 0 && (h - hh) > 0.99 ? hh + 1 : hh;
+  const H = hrs % 24, ampm = H >= 12 ? "pm" : "am", h12 = H % 12 === 0 ? 12 : H % 12;
+  if (H === 0 && mm === 0) return "midnight"; if (H === 12 && mm === 0) return "noon";
+  return `${h12}:${String(mm).padStart(2, "0")} ${ampm}`;
+}
+function compass(az) { return ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"][Math.round(az / 22.5) % 16]; }
+function fmtRA(ra) { const h = Math.floor(ra), m = Math.round((ra - h) * 60); return m === 60 ? `${h + 1}h 00m` : `${h}h ${String(m).padStart(2, "0")}m`; }
+function fmtSigned(x) { return (x < 0 ? "−" : "+") + Math.abs(x).toFixed(1) + "°"; }
+function updateInfo() {
+  const el = document.getElementById("info");
+  if (!S.selected) { el.textContent = "Tap a star in either view to see its coordinates."; return; }
+  let ra, dec, nm;
+  if (S.selected === "NCP" || S.selected === "SCP" || S.selected === "eqtop") {
+    const [alt, az] = S.selected === "eqtop" ? eqTop() : hadecAltaz(0, S.selected === "NCP" ? 90 : -90);
+    const what = { NCP: "North celestial pole (Dec +90°)", SCP: "South celestial pole (Dec −90°)", eqtop: "Celestial equator where it crosses the meridian (its highest point above the horizon)" }[S.selected];
+    const where = alt < -0.05 ? "below the horizon" : `altitude ${Math.abs(alt) < 0.05 ? 0 : alt.toFixed(0)}°, azimuth ${az.toFixed(0)}° (${compass(az)})`;
+    el.innerHTML = `<b>${what}</b>: ${where}. This point does not move as time runs.`; return;
+  }
+  if (S.selected === "sun") { ra = sunRA(); dec = 0; nm = "Sun (equinox)"; }
+  else { const s = STARS.find(q => q[0] === S.selected); if (!s) return; ra = s[1]; dec = s[2]; nm = s[0]; }
+  const [alt, az] = altaz(ra, dec, lst(S.t));
+  const up = alt >= 0 ? "" : " (below the horizon)";
+  el.innerHTML = `<b>${nm}</b> at ${fmtClock(S.t)}: altitude ${alt.toFixed(0)}°, azimuth ${az.toFixed(0)}° (${compass(az)})${up}. &nbsp; RA ${fmtRA(ra)}, Dec ${fmtSigned(dec)}.`;
+}
+
+// ---------- main loop ----------
+function render() { hits.length = 0; drawDome(); drawSphere(); updateInfo();
+  document.getElementById("clock").textContent = fmtClock(S.t); document.getElementById("time").value = S.t; }
+let last = null;
+function tick(ts) { if (S.playing) { if (last !== null) { S.t += S.speed * (ts - last) / 1000; if (S.t > 24) { S.t -= 24; S.trailStart = S.t; } render(); } last = ts; requestAnimationFrame(tick); } else last = null; }
+
+// ---------- controls ----------
+function setPressed(btn, on) { btn.setAttribute("aria-pressed", on ? "true" : "false"); }
+document.getElementById("play").onclick = e => { S.playing = !S.playing; setPressed(e.target, S.playing); e.target.textContent = S.playing ? "Pause" : "Play"; if (S.playing) requestAnimationFrame(tick); };
+document.getElementById("back").onclick = () => { S.t = Math.max(0, S.t - 1); if (S.trailStart > S.t) S.trailStart = S.t; render(); };
+document.getElementById("fwd").onclick = () => { S.t = Math.min(24, S.t + 1); render(); };
+document.getElementById("time").oninput = e => { S.t = +e.target.value; if (S.trailStart > S.t) S.trailStart = S.t; render(); };
+document.getElementById("speed").onchange = e => { S.speed = +e.target.value; };
+document.querySelectorAll("[data-t]").forEach(b => b.onclick = () => {
+  const k = b.dataset.t; S.show[k] = !S.show[k]; setPressed(b, S.show[k]);
+  if (k === "trails" && S.show.trails) S.trailStart = S.t;
+  if (k === "sun") document.getElementById("datenote").textContent = S.show.sun
+    ? "Date: March 20, 2027 (spring equinox). The Sun's path is different at other times of year." + (S.place === 0 ? " Times are Pacific Daylight Time." : "")
+    : "Date: February 2, 2027." + (S.place === 0 ? " Times are Pacific Standard Time." : " Times are local.");
+  render();
+});
+document.querySelectorAll("[data-face]").forEach(b => b.onclick = () => {
+  S.facing = +b.dataset.face; document.querySelectorAll("[data-face]").forEach(q => setPressed(q, q === b)); render();
+});
+document.getElementById("night").onclick = e => { S.night = !S.night; document.body.classList.toggle("night", S.night); setPressed(e.target, S.night); render(); };
+
+function nearest(cvName, x, y) { let best = null, bd = 22; hits.filter(hh => hh.cv === cvName).forEach(hh => { const d = Math.hypot(hh.x - x, hh.y - y); if (d < bd) { bd = d; best = hh; } }); return best; }
+function setupTap(cv, name) {
+  let down = null;
+  cv.addEventListener("pointerdown", e => { down = { x: e.offsetX, y: e.offsetY, yaw: S.yaw, pitch: S.pitch, moved: false }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener("pointermove", e => {
+    if (!down) return; const dx = e.offsetX - down.x, dy = e.offsetY - down.y;
+    if (Math.hypot(dx, dy) > 5) down.moved = true;
+    if (name === "sphere" && down.moved) { S.yaw = down.yaw + dx * 0.01; S.pitch = Math.max(-1.4, Math.min(1.4, down.pitch + dy * 0.01)); render(); }
+  });
+  cv.addEventListener("pointerup", e => { if (down && !down.moved) { const hit = nearest(name, e.offsetX, e.offsetY); S.selected = hit ? hit.id : null; render(); } down = null; });
+}
+setupTap(document.getElementById("dome"), "dome");
+const sph = document.getElementById("sphere"); setupTap(sph, "sphere"); sph.tabIndex = 0;
+sph.addEventListener("keydown", e => {
+  const k = { ArrowLeft: [-0.1, 0], ArrowRight: [0.1, 0], ArrowUp: [0, -0.1], ArrowDown: [0, 0.1] }[e.key];
+  if (k) { S.yaw += k[0]; S.pitch = Math.max(-1.4, Math.min(1.4, S.pitch + k[1])); render(); e.preventDefault(); }
+});
+
+// locations: shown only with #places in the address
+const sel = document.getElementById("place");
+PLACES.forEach((p, i) => { const o = document.createElement("option"); o.value = i; o.textContent = p[0]; sel.appendChild(o); });
+function latText(l) { return `${Math.abs(l).toFixed(0)}° ${l >= 0 ? "N" : "S"}`; }
+function setPlace(i) {
+  const p = PLACES[i]; S.place = i; sel.value = i; S.lat = p[1]; S.lon = p[3] * 15; S.utc = p[3];
+  if (i === 0) S.lon = p[2];
+  document.getElementById("lat").value = S.lat; document.getElementById("latout").textContent = latText(S.lat);
+  document.getElementById("where").textContent = `${p[0]} (latitude ${latText(S.lat)})`;
+  document.getElementById("datenote").textContent = S.show.sun ? "Date: March 20, 2027 (spring equinox). The Sun's path is different at other times of year." : "Date: February 2, 2027." + (i === 0 ? " Times are Pacific Standard Time." : " Times are local.");
+  render();
+}
+sel.onchange = e => setPlace(+e.target.value);
+document.getElementById("lat").oninput = e => {
+  S.lat = +e.target.value; document.getElementById("latout").textContent = latText(S.lat);
+  document.getElementById("where").textContent = `Custom latitude ${latText(S.lat)}`; render();
+};
+function readHash() {
+  const h = location.hash.replace("#", "").split("&");
+  if (h.includes("places")) document.getElementById("placebar").classList.remove("hidden");
+  if (h.includes("night")) { S.night = true; document.body.classList.add("night"); setPressed(document.getElementById("night"), true); }
+  const loc = h.find(x => x.startsWith("loc="));
+  if (loc) { const i = PLACES.findIndex(p => p[0].toLowerCase().startsWith(decodeURIComponent(loc.slice(4)).toLowerCase())); if (i >= 0) { sel.value = i; setPlace(i); } }
+}
+window.addEventListener("resize", render);
+readHash(); render();
+</script>
+</body>
+</html>
