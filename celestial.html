@@ -408,6 +408,7 @@ sph.addEventListener("keydown", e => {
 // locations: shown only with #places in the address
 const sel = document.getElementById("place");
 PLACES.forEach((p, i) => { const o = document.createElement("option"); o.value = i; o.textContent = p[0]; sel.appendChild(o); });
+{ const o = document.createElement("option"); o.value = "custom"; o.textContent = "Custom latitude (slider)"; sel.appendChild(o); }
 function latText(l) { return `${Math.abs(l).toFixed(0)}° ${l >= 0 ? "N" : "S"}`; }
 function setPlace(i) {
   const p = PLACES[i]; S.place = i; sel.value = i; S.lat = p[1]; S.lon = p[3] * 15; S.utc = p[3];
@@ -417,11 +418,13 @@ function setPlace(i) {
   document.getElementById("datenote").textContent = S.show.sun ? "Date: March 20, 2027 (spring equinox). The Sun's path is different at other times of year." : "Date: February 2, 2027." + (i === 0 ? " Times are Pacific Standard Time." : " Times are local.");
   render();
 }
-sel.onchange = e => setPlace(+e.target.value);
-document.getElementById("lat").oninput = e => {
-  S.lat = +e.target.value; document.getElementById("latout").textContent = latText(S.lat);
+function setCustom() {
+  sel.value = "custom"; if (S.place === 0) S.place = -1;
+  document.getElementById("latout").textContent = latText(S.lat);
   document.getElementById("where").textContent = `Custom latitude ${latText(S.lat)}`; render();
-};
+}
+sel.onchange = e => e.target.value === "custom" ? setCustom() : setPlace(+e.target.value);
+document.getElementById("lat").oninput = e => { S.lat = +e.target.value; setCustom(); };
 function readHash() {
   const h = location.hash.replace("#", "").split("&");
   if (h.includes("places")) document.getElementById("placebar").classList.remove("hidden");
